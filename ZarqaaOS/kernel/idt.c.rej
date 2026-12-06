@@ -1,0 +1,14 @@
+--- kernel/idt.c
++++ kernel/idt.c
+@@ -149,6 +149,11 @@ uint64_t isr_handler(struct interrupt_frame *frame) {
+             task_exit();
+             return rsp;
+         }
++        {
++            /* A fault inside a hosted app task is contained, not fatal. */
++            extern bool app_host_fault(struct interrupt_frame *frame);
++            if (app_host_fault(frame)) return rsp;
++        }
+         kprintf("EXCEPTION: %d, ERR CODE: %x, RIP: %p, CR2: %p\n", frame->int_no, frame->err_code, (void*)frame->rip, (void*)cr2);
+         panic("CPU Exception");
+     } else if (frame->int_no >= 32 && frame->int_no < 48) {
