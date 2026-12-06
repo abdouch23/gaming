@@ -1,0 +1,21 @@
+/*
+ * Minimal Gen7 (Ivy Bridge/Haswell) fragment shader: write opaque white to
+ * render target binding 0 for a SIMD16 dispatch.
+ *
+ * Message descriptor 0x10031000:
+ *   bits 28:25 = message length 8 registers
+ *   bits 24:20 = response length 0
+ *   bit  19    = no header
+ *   bits 17:14 = Render Target Write (12)
+ *   bit  12    = last render target
+ *   bits 10:8  = SIMD16
+ *   bits 7:0   = binding table index 0
+ * Extra descriptor 0x25: SFID_DP_RC (5), End Of Thread.
+ *
+ * Assemble: intel-gen4asm -g 7 -o ps_white.g7b ps_white.g7a
+ */
+mov(16) g112<1>F 1.0F { align1 };
+mov(16) g114<1>F 1.0F { align1 };
+mov(16) g116<1>F 1.0F { align1 };
+mov(16) g118<1>F 1.0F { align1 };
+send(16) null g112 0x25 0x10031000 { align1, EOT };
