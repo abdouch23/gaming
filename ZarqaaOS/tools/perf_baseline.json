@@ -1,0 +1,77 @@
+{
+ "idle": {
+  "samples_fps": [
+   58,
+   59,
+   59,
+   54
+  ],
+  "min_fps": 54,
+  "avg_fps": 57.5,
+  "frame_p99_ms": 60.5,
+  "frame_max_ms": 397.6,
+  "interval_p99_ms": 88
+ },
+ "launch": {
+  "samples_fps": [
+   60,
+   62,
+   49,
+   62,
+   15,
+   13,
+   62,
+   45,
+   63,
+   63
+  ],
+  "min_fps": 13,
+  "avg_fps": 49.4,
+  "frame_p99_ms": 121.0,
+  "frame_max_ms": 154.7,
+  "interval_p99_ms": 171
+ },
+ "busy": {
+  "samples_fps": [
+   62,
+   62,
+   62,
+   63,
+   63
+  ],
+  "min_fps": 62,
+  "avg_fps": 62.4,
+  "frame_p99_ms": 0.0,
+  "frame_max_ms": 0.1,
+  "interval_p99_ms": 17
+ },
+ "drag": {
+  "samples_fps": [
+   52,
+   32,
+   42,
+   45,
+   49,
+   9
+  ],
+  "min_fps": 9,
+  "avg_fps": 38.2,
+  "frame_p99_ms": 189.5,
+  "frame_max_ms": 308.6,
+  "interval_p99_ms": 270
+ },
+ "settle": {
+  "samples_fps": [
+   44,
+   62,
+   62,
+   62
+  ],
+  "min_fps": 44,
+  "avg_fps": 57.5,
+  "frame_p99_ms": 224.2,
+  "frame_max_ms": 230.1,
+  "interval_p99_ms": 314
+ },
+ "apps_launched": 6
+}
