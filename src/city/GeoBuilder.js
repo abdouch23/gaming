@@ -73,6 +73,14 @@ export class GeoBuilder {
     for (let k = 1; k < pts.length - 1; k++) this._idx(base, base + k, base + k + 1);
   }
 
+  /** low-poly flower / shrub cluster: flat-shaded octahedron blob of radius rad centred at (cx, cy, cz) */
+  blob(cx, cy, cz, rad) {
+    const A = [cx + rad, cy, cz], B = [cx - rad, cy, cz], C = [cx, cy + rad, cz], D = [cx, cy - rad * 0.6, cz], E = [cx, cy, cz + rad], F = [cx, cy, cz - rad];
+    void D; // upper half only (blooms are seen from the side and above): 4 triangles, 12 vertices
+    const T = [[A, C, E], [E, C, B], [B, C, F], [F, C, A]];
+    for (const t of T) this.poly(t, (q) => [q[0], q[1]]);
+  }
+
   /** horizontal polygon (any simple shape) at height y, facing up; pts = [[x, z], ...] */
   capXZ(pts, y, uvFn = (x, z) => [x, -z]) {
     const tris = THREE.ShapeUtils.triangulateShape(pts.map((q) => new THREE.Vector2(q[0], q[1])), []);

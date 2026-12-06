@@ -3,14 +3,14 @@
 import * as THREE from 'three';
 import { LAYER_DEFS } from './layers.js';
 
-const pad16 = (fn) => { const a = new Float32Array(16); LAYER_DEFS.forEach((d, i) => (a[i] = fn(d))); return a; };
+const pad32 = (fn) => { const a = new Float32Array(32); LAYER_DEFS.forEach((d, i) => (a[i] = fn(d))); return a; };
 
 export const COMMON_GLSL = /* glsl */`
 float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float h31(vec3 p){return h21(p.xy+vec2(p.z*17.13,p.z*3.71));}
 // interior mapping: fake room behind a window. c = 0..1 position on the pane, vT = view vector in facade space
 // (x along facade, y up, z out of the wall), ws = window size in metres. Returns emitted radiance.
-vec3 interiorRoom(vec2 c, vec3 vT, float seed, vec2 ws, float night){
+vec3 interiorRoom(vec2 c, vec3 vT, float seed, vec2 ws, float night, float shop){
   vec3 d=-vT; d.x/=max(ws.x,.3); d.y/=max(ws.y,.3); d.z/=3.6;
   vec3 p=vec3(c,0.);
   float tx=d.x>0.?(1.-p.x)/max(d.x,1e-4):-p.x/min(d.x,-1e-4);
@@ -29,9 +29,12 @@ vec3 interiorRoom(vec2 c, vec3 vT, float seed, vec2 ws, float night){
   col*=mix(1.,.45,clamp(-h.z,0.,1.));
   float blind=h21(vec2(seed,8.1))>.62?h21(vec2(seed,9.4))*.75:0.;
   if(c.y>1.-blind)col=vec3(.85,.82,.74)*(.9+.1*sin(c.y*120.));
-  float lit=step(h21(vec2(seed,3.3)),mix(.28,.48,night));
-  vec3 lightCol=mix(vec3(1.,.78,.5),vec3(.85,.92,1.),step(.65,h21(vec2(seed,4.4))));
-  return col*mix(vec3(.07),lightCol*mix(.75,2.4,night),lit)*mix(uDay,1.,night)+col*(1.-night)*uDay*.35;
+  float lit=max(step(h21(vec2(seed,3.3)),mix(.28,.48,night)),shop);
+  vec3 lightCol=mix(vec3(1.,.78,.5),vec3(.85,.92,1.),step(.65,h21(vec2(seed,4.4)))*(1.-shop));
+  if(shop>.5){ // shop interior: counter / shelves bands and a warm ceiling light
+    col=mix(col,vec3(.55,.4,.28),step(.35,h.y)*step(h.y,.42)*step(abs(h.z+.5),.5)*.8);
+    col+=vec3(.5,.35,.2)*step(.55,h.y)*step(h.y,.62)*step(.5,h21(floor(h.xy*vec2(7.,1.))+seed))*.5;}
+  return col*mix(vec3(.07),lightCol*mix(.75,2.4,night),lit)*mix(uDay,1.,max(night,shop*.55))+col*(1.-night)*uDay*.35;
 }
 // procedural window grid of the facade (LOD / debris surfaces). F = (bay, floorH, groundH, style)
 float facadeWindow(vec2 f, vec4 F, out vec2 cuv, out vec2 cid, out vec2 ws, out float edge){
@@ -63,8 +66,8 @@ const VERT_BODY = /* glsl */`
 const FRAG_DECL = /* glsl */`
 precision highp sampler2DArray;
 uniform sampler2DArray uAlb, uNrm; uniform sampler2D uGrime;
-uniform float uTile[16], uMetal[16], uAnti[16];
-uniform float uTaaFrame, uWeather, uDay, uNormalStr, uNight, uWet, uDetail, uPom[16], uPomOn, uLodDist, uLodBand;
+uniform float uTile[32], uMetal[32], uAnti[32];
+uniform float uTaaFrame, uWeather, uDay, uNormalStr, uNight, uWet, uDetail, uPom[32], uPomOn, uLodDist, uLodBand;
 flat varying float cLayer; flat varying vec4 cFacade; flat varying float cSeed;
 varying vec2 cUv; varying vec3 cTint; varying vec3 cWP; varying vec3 cWN;
 ` + COMMON_GLSL;
@@ -149,7 +152,7 @@ float wRough, wMetal, wAO; vec3 wN, wEmis = vec3(0.);
   // ---- road surface: markings, crosswalks, stop lines, tyre tracks, oil, gutter grime
   if (cFacade.w < -.5) {
     int fl = int(-cFacade.w - 1. + .5);
-    bool ave = (fl & 1) != 0, xa = (fl & 2) != 0, xb = (fl & 4) != 0;
+    bool ave = (fl & 1) != 0, xa = (fl & 2) != 0, xb = (fl & 4) != 0, cob = (fl & 8) != 0;
     float u = cUv.x, v = cUv.y, len = cFacade.x, hw = cFacade.y * .5, lanes = cFacade.z;
     float park = cFacade.y >= 11. ? 2.5 : 0., laneW = (hw - park) / lanes, au = abs(u);
     float aa = max(fwidth(u), fwidth(v)) * .75 + .004;
@@ -191,7 +194,7 @@ float wRough, wMetal, wAO; vec3 wN, wEmis = vec3(0.);
       if (approach) paintW = max(paintW, sl);
     }
     float wear = smoothstep(.15, .55, gB.b * .7 + texture2D(uGrime, vec2(u, v) / 2.1).g * .6);
-    float paint = max(paintW, paintY) * wear;
+    float paint = cob ? 0. : max(paintW, paintY) * wear;
     vec3 pc = paintY > paintW ? vec3(.8, .56, .1) : vec3(.82, .82, .78);
     alb = mix(alb, pc * (.85 + .15 * gB.a), paint);
     wRough = mix(wRough, .5, paint); wN = normalize(mix(wN, vec3(0., 0., 1.), paint * .7));
@@ -222,7 +225,7 @@ float wRough, wMetal, wAO; vec3 wN, wEmis = vec3(0.);
     vec3 T = normalize(cross(vec3(0., 1., 0.), N)), V = normalize(cameraPosition - cWP);
     vec3 vT = vec3(dot(V, T), V.y, dot(V, N));
     float mirror = cFacade.w > 2.5 ? .55 : 0.;
-    vec3 gE = interiorRoom(mix(clamp(cuv, 0., 1.), vec2(.5), farF), vT, h31(vec3(cid, cSeed)), ws, uNight) * (1. - mirror * .8);
+    vec3 gE = interiorRoom(mix(clamp(cuv, 0., 1.), vec2(.5), farF), vT, h31(vec3(cid, cSeed)), ws, uNight, 0.) * (1. - mirror * .8);
     vec3 gA = mix(mix(vec3(.02), vec3(.1, .16, .22), mirror), vec3(.05), frameK);
     float gR = mix(.07, .45, frameK), gM = mix(mirror * .85, .6, frameK);
     float rv = (1. - farF) * (1. - clamp(-edge / .14, 0., 1.)) * (1. - cov); // reveal shadow around the opening
@@ -247,9 +250,9 @@ export class CityMaterials {
     this.lib = lib; this.lighting = lighting;
     this.u = {
       uAlb: { value: null }, uNrm: { value: null }, uGrime: { value: null },
-      uTile: { value: pad16((d) => d.meters) }, uMetal: { value: pad16((d) => d.metal) }, uAnti: { value: pad16((d) => d.anti) },
+      uTile: { value: pad32((d) => d.meters) }, uMetal: { value: pad32((d) => d.metal) }, uAnti: { value: pad32((d) => d.anti) },
       uWeather: { value: 0.5 }, uDay: { value: 0.6 }, uNormalStr: { value: 1.0 }, uNight: lighting.uniforms.uNight, uWet: { value: 0 }, uDetail: { value: 1 },
-      uTaaFrame: { value: 0 }, uPom: { value: pad16((d) => d.pom || 0) }, uPomOn: { value: 1 }, uLodDist: { value: 320 }, uLodBand: { value: 40 },
+      uTaaFrame: { value: 0 }, uPom: { value: pad32((d) => d.pom || 0) }, uPomOn: { value: 1 }, uLodDist: { value: 320 }, uLodBand: { value: 40 },
     };
     lib.onChange((l) => { this.u.uAlb.value = l.alb; this.u.uNrm.value = l.nrm; this.u.uGrime.value = l.grime; });
     this.world = this._world();
@@ -288,17 +291,35 @@ export class CityMaterials {
       s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\n' + VERT_DECL)
         .replace('#include <begin_vertex>', '#include <begin_vertex>\n' + VERT_BODY);
       s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n' + FRAG_DECL)
-        .replace('#include <map_fragment>', `float gMirror = cLayer; vec3 gEmis;
-          { vec3 N = normalize(cWN), T = normalize(cross(vec3(0., 1., 0.), N)), V = normalize(cameraPosition - cWP);
-            vec3 vT = vec3(dot(V, T), V.y, dot(V, N));
-            gEmis = interiorRoom(cUv, vT, h31(vec3(cFacade.xy, cSeed)), cFacade.zw, uNight) * (1. - gMirror * .8);
-            vec2 e = min(cUv, 1. - cUv) * cFacade.zw; gEmis *= smoothstep(0., .06, min(e.x, e.y)) * .6 + .4; }
-          diffuseColor.rgb = mix(vec3(.015, .018, .02), cTint * .28, gMirror);`)
-        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gMirror * .85;')
+        .replace('#include <map_fragment>', `float gMirror = cLayer; vec3 gEmis = vec3(0.); float gSign = cFacade.x < -1.5 ? 2. : cFacade.x < -.5 ? 1. : 0.;
+          if (gSign < .5) {
+            vec3 N = normalize(cWN), T = normalize(cross(vec3(0., 1., 0.), N)), V = normalize(cameraPosition - cWP);
+            vec3 vT = vec3(dot(V, T), V.y, dot(V, N)); float shop = cSeed < 0. ? 1. : 0.;
+            gEmis = interiorRoom(cUv, vT, h31(vec3(cFacade.xy, abs(cSeed))), cFacade.zw, uNight, shop) * (1. - gMirror * .8);
+            vec2 e = min(cUv, 1. - cUv) * cFacade.zw; gEmis *= smoothstep(0., .06, min(e.x, e.y)) * .6 + .4;
+            diffuseColor.rgb = mix(vec3(.015, .018, .02), cTint * .28, gMirror);
+          } else if (gSign < 1.5) { // fascia sign: coloured board, bordered, with pseudo lettering that glows at night
+            vec2 sz = cFacade.zw, m = cUv * sz; float bd = min(min(m.x, sz.x - m.x), min(m.y, sz.y - m.y));
+            float cols = floor(sz.x / .2), cx = floor(cUv.x * cols), cell = fract(cUv.x * cols), cy = (cUv.y - .5) / .3;
+            float bar = step(.3, h21(vec2(cx, abs(cSeed))) ) * step(abs(cy), 1.) * step(.14, cell) * step(cell, .86) * step(.05, cUv.x) * step(cUv.x, .95);
+            float gap = step(.18, h21(vec2(floor(cx * .5), abs(cSeed) + 3.)));
+            float ink = bar * gap * (.55 + .45 * h21(vec2(cx, cy > 0. ? 1. : 2.)));
+            float border = 1. - smoothstep(.05, .08, bd);
+            diffuseColor.rgb = cTint * (.42 + .25 * border);
+            vec3 inkCol = mix(vec3(1.), cTint * 1.6 + .25, .35);
+            gEmis = inkCol * ink * (.12 + uNight * 2.4) + cTint * border * uNight * .5;
+            diffuseColor.rgb = mix(diffuseColor.rgb, inkCol * .85, ink * (1. - uNight * .5));
+          } else { // small neon 'open' sign
+            vec2 q = cUv - .5; float ring = smoothstep(.07, .0, abs(max(abs(q.x * 1.3) - .3, abs(q.y) - .2)));
+            float txt = step(.5, h21(floor(vec2(cUv.x * 7., cUv.y * 3.)))) * step(abs(q.y), .1) * step(abs(q.x), .33);
+            gEmis = cTint * (ring + txt * .6) * (.5 + uNight * 5.); diffuseColor.rgb = vec3(.02);
+          }`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gSign > .5 ? .5 : roughness;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = gSign > .5 ? 0. : gMirror * .85;')
         .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance += gEmis;');
       this.lighting.injectSAO(s);
     };
-    m.customProgramCacheKey = () => 'city-glass-v3';
+    m.customProgramCacheKey = () => 'city-glass-v4';
     return m;
   }
 }

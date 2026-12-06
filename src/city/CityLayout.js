@@ -6,6 +6,8 @@
 import { mulberry32, weightedPick } from '../core/rng.js';
 import { STYLES, makeBuilding } from './BuildingGenerator.js';
 import * as G2 from '../core/geom2d.js';
+import { L } from '../materials/layers.js';
+import { generateFurniture } from './Furniture.layout.js';
 
 export const CURB_H = 0.15;
 
@@ -14,17 +16,32 @@ export const DEFAULT_PARAMS = {
   avenueW: 20, streetW: 12, avenueEvery: 3, sidewalk: 4.5, cornerR: 4.5,
   rotation: 0, jitter: 0, curve: 0,
   downtown: 0.34, towerDensity: 1, heightScale: 1, density: 1, parks: 0.05,
-  trees: 1, cars: 1, lampSpacing: 30,
+  trees: 1, cars: 1, lampSpacing: 30, cobble: 0.1, walkMix: 1, furniture: 1,
   styles: { haussmann: true, brick: true, office: true, tower: true, townhouse: true },
 };
 
 export const PRESETS = {
   manhattan: { label: 'مانهاتن', type: 'grid', size: 10, blockSize: 92, blockAspect: 0.6, avenueW: 22, streetW: 12, avenueEvery: 2, sidewalk: 4.5, cornerR: 3, rotation: 0, jitter: 0, curve: 0, downtown: 0.55, towerDensity: 1.8, heightScale: 1.5, density: 1, parks: 0.03, trees: 0.6, cars: 1.4, lampSpacing: 28, styles: { haussmann: false, brick: true, office: true, tower: true, townhouse: false } },
-  paris: { label: 'باريس (دائرية)', type: 'radial', size: 8, blockSize: 82, blockAspect: 0.9, avenueW: 24, streetW: 12, avenueEvery: 2, sidewalk: 5, cornerR: 4, rotation: 0, jitter: 0, curve: 0, downtown: 0.12, towerDensity: 0.4, heightScale: 1, density: 1, parks: 0.06, trees: 1.4, cars: 1, lampSpacing: 26, styles: { haussmann: true, brick: false, office: true, tower: true, townhouse: false } },
+  paris: { cobble: 0.18, label: 'باريس (دائرية)', type: 'radial', size: 8, blockSize: 82, blockAspect: 0.9, avenueW: 24, streetW: 12, avenueEvery: 2, sidewalk: 5, cornerR: 4, rotation: 0, jitter: 0, curve: 0, downtown: 0.12, towerDensity: 0.4, heightScale: 1, density: 1, parks: 0.06, trees: 1.4, cars: 1, lampSpacing: 26, styles: { haussmann: true, brick: false, office: true, tower: true, townhouse: false } },
   barcelona: { label: 'برشلونة', type: 'grid', size: 9, blockSize: 105, blockAspect: 1, avenueW: 20, streetW: 16, avenueEvery: 4, sidewalk: 5, cornerR: 15, rotation: 45, jitter: 0, curve: 0, downtown: 0.2, towerDensity: 0.5, heightScale: 0.9, density: 1, parks: 0.04, trees: 1.5, cars: 1, lampSpacing: 30, styles: { haussmann: true, brick: true, office: true, tower: false, townhouse: false } },
-  oldtown: { label: 'مدينة قديمة', type: 'organic', size: 9, blockSize: 62, blockAspect: 0.9, avenueW: 14, streetW: 9, avenueEvery: 4, sidewalk: 3, cornerR: 2.5, rotation: 12, jitter: 0.32, curve: 0.75, downtown: 0, towerDensity: 0, heightScale: 0.8, density: 1, parks: 0.05, trees: 1, cars: 0.6, lampSpacing: 22, styles: { haussmann: true, brick: true, office: false, tower: false, townhouse: true } },
-  suburb: { label: 'ضاحية', type: 'organic', size: 8, blockSize: 70, blockAspect: 0.8, avenueW: 16, streetW: 10, avenueEvery: 4, sidewalk: 3.5, cornerR: 6, rotation: 0, jitter: 0.12, curve: 0.45, downtown: 0, towerDensity: 0, heightScale: 1, density: 0.75, parks: 0.12, trees: 2, cars: 0.7, lampSpacing: 34, styles: { haussmann: false, brick: false, office: false, tower: false, townhouse: true } },
+  oldtown: { cobble: 0.55, label: 'مدينة قديمة', type: 'organic', size: 9, blockSize: 62, blockAspect: 0.9, avenueW: 14, streetW: 9, avenueEvery: 4, sidewalk: 3, cornerR: 2.5, rotation: 12, jitter: 0.32, curve: 0.75, downtown: 0, towerDensity: 0, heightScale: 0.8, density: 1, parks: 0.05, trees: 1, cars: 0.6, lampSpacing: 22, styles: { haussmann: true, brick: true, office: false, tower: false, townhouse: true } },
+  suburb: { cobble: 0.05, label: 'ضاحية', type: 'organic', size: 8, blockSize: 70, blockAspect: 0.8, avenueW: 16, streetW: 10, avenueEvery: 4, sidewalk: 3.5, cornerR: 6, rotation: 0, jitter: 0.12, curve: 0.45, downtown: 0, towerDensity: 0, heightScale: 1, density: 0.75, parks: 0.12, trees: 2, cars: 0.7, lampSpacing: 34, styles: { haussmann: false, brick: false, office: false, tower: false, townhouse: true } },
 };
+
+const hash01 = (a, b) => { let h = Math.imul((a | 0) ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul((b | 0) + 0x7f4a7c15, 0xc2b2ae35); h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12; return (h >>> 0) / 4294967296; };
+// sidewalk surface per block: district-dependent mix of slabs, herringbone brick, poured concrete, pavers, setts
+function pickWalk(p, district, bid, seed, plaza) {
+  if (p.walkMix <= 0 || hash01(bid + 7, seed) > p.walkMix) return L.PAVERS;
+  const x = hash01(bid, seed), y = hash01(bid + 1000, seed);
+  if (plaza) return x < 0.5 ? L.HERRING : L.SLAB;
+  if (x < (p.type === 'organic' ? 0.28 : 0)) return L.COBBLE;
+  switch (district) {
+    case 'downtown': return y < 0.5 ? L.SLAB : y < 0.8 ? L.WALK : L.HERRING;
+    case 'midtown': return y < 0.4 ? L.HERRING : y < 0.7 ? L.PAVERS : L.SLAB;
+    case 'residential': return y < 0.4 ? L.PAVERS : y < 0.7 ? L.WALK : L.HERRING;
+    default: return y < 0.6 ? L.WALK : L.PAVERS;
+  }
+}
 
 const DISTRICTS = {
   downtown: { tower: 6, office: 3 },
@@ -184,7 +201,7 @@ export function generateLayout(params = {}) {
     const c = G2.centroid(outer), dn = G2.len(c) / (radius || 1) + (r() - 0.5) * 0.1;
     const district = dn < t1 ? 'downtown' : dn < t2 ? 'midtown' : dn < t3 ? 'residential' : 'suburb';
     const park = !!f.park || (district !== 'downtown' && (r() < p.parks || (p.parks > 0.02 && fi === parkPick)));
-    const block = { id: blocks.length, outer, curb, inner, lot, cx: c[0], cz: c[1], district, park, plaza: !!f.plaza, buildings: [], paths: [], lawn: park || district !== 'downtown' };
+    const block = { id: blocks.length, outer, curb, inner, lot, cx: c[0], cz: c[1], district, park, plaza: !!f.plaza, buildings: [], paths: [], lawn: park || district !== 'downtown', walk: pickWalk(p, district, blocks.length, seed, !!f.plaza) };
     blocks.push(block);
     if (park) { parkContents(block, r, p, trees); return; }
 
@@ -278,7 +295,7 @@ export function generateLayout(params = {}) {
   const nodeChains = new Map();
   const chains = raw.map((c, ci) => {
     const pts = c.nodes.map((i) => nodes[i]), pl = new G2.Polyline(pts);
-    const ch = { id: ci, a: c.nodes[0], b: c.nodes[c.nodes.length - 1], pl, w: c.w, avenue: c.avenue, trimA: 0, trimB: 0 };
+    const ch = { id: ci, a: c.nodes[0], b: c.nodes[c.nodes.length - 1], pl, w: c.w, avenue: c.avenue, trimA: 0, trimB: 0, cobble: !c.avenue && hash01(ci, seed + 5) < p.cobble };
     for (const [n, end] of [[ch.a, 'a'], [ch.b, 'b']]) { if (!nodeChains.has(n)) nodeChains.set(n, []); nodeChains.get(n).push({ ch, end }); }
     return ch;
   });
@@ -333,8 +350,9 @@ export function generateLayout(params = {}) {
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const n of nodes) { minX = Math.min(minX, n[0]); maxX = Math.max(maxX, n[0]); minZ = Math.min(minZ, n[1]); maxZ = Math.max(maxZ, n[1]); }
   void adj;
+  const furniture = generateFurniture(buildings, trees, lamps, p);
   return {
-    params: p, seed, nodes, blocks, buildings, chains, nodeChains, intersections, parked, lamps, trees, hull, radius,
+    params: p, seed, nodes, blocks, buildings, chains, nodeChains, intersections, parked, lamps, trees, furniture, hull, radius,
     bounds: { minX, maxX, minZ, maxZ }, totX: maxX - minX + p.avenueW, totZ: maxZ - minZ + p.avenueW, maxW: Math.max(p.avenueW, p.streetW),
   };
 }

@@ -27,6 +27,115 @@ const AWNING_TINTS = [[1.1, 0.25, 0.2], [0.25, 0.45, 0.3], [0.2, 0.3, 0.6], [1.0
 
 const NOFAC = [0, 0, 0, 0];
 
+/* ---------- per-building variants: material, window type, roof, details ---------- */
+const BRICK_TINTS = [[1, 1, 1], [0.82, 0.82, 0.84], [1.12, 1.04, 0.92], [0.9, 0.72, 0.66], [1.2, 1.15, 1.05], [0.7, 0.66, 0.66]];
+const STONE_TINTS = [[1, 0.99, 0.95], [1.03, 1.0, 0.92], [0.95, 0.95, 0.97], [1.05, 0.97, 0.86]];
+const CONCRETE_TINTS = [[1, 1, 1], [1.08, 1.06, 1.0], [0.9, 0.92, 0.96], [1.12, 1.1, 1.05]];
+export const FLOWER_SETS = [
+  [[1, 0.12, 0.15], [1, 0.45, 0.55], [1, 1, 1]], [[1, 0.8, 0.1], [1, 0.55, 0.1], [0.95, 0.95, 0.9]],
+  [[0.7, 0.3, 0.9], [0.5, 0.4, 1], [1, 0.8, 1]], [[1, 0.3, 0.5], [1, 1, 1], [0.9, 0.2, 0.2]],
+];
+const EX_DEFAULT = { pilasters: false, bands: false, cornice: false, fireEscape: false, fins: false, windowBoxes: false, acUnits: false, roofGarden: false, solar: false, flowerPalette: FLOWER_SETS[0], pilLayer: L.PRECAST, bandLayer: L.PRECAST, corniceLayer: L.LIMESTONE, feBay: 0 };
+
+function pickVariant(style, r) {
+  const ex = (f) => (rr, nb) => ({ ...EX_DEFAULT, flowerPalette: rr.pick(FLOWER_SETS), ...f(rr, nb) });
+  switch (style) {
+    case 'haussmann': {
+      const paint = r() < 0.28, flat = r() < 0.14;
+      return {
+        wall: paint ? L.PLASTER : L.LIMESTONE, base: r.pick([L.RUSTIC, L.RUSTIC, L.LIMESTONE, L.SLAB]), roofLayer: r() < 0.18 ? L.CLAY : L.ZINC, win: 1,
+        tint: paint ? r.pick([[1.02, 0.93, 0.78], [1.04, 0.97, 0.86], [0.98, 0.88, 0.78], [0.92, 0.95, 0.98]]) : r.pick(STONE_TINTS), roof: flat ? 'flat' : 'mansard',
+        extras: ex((rr) => ({ windowBoxes: rr() < 0.45, roofGarden: flat && rr() < 0.4 })),
+      };
+    }
+    case 'brick': {
+      const painted = r() < 0.15;
+      return {
+        wall: painted ? L.PLASTER : L.BRICK, base: r.pick([L.PRECAST, L.CONCRETE, L.RUSTIC, L.BRICK, L.SLAB]), roofLayer: L.GRAVEL, win: r.pick([1, 1, 1, 2]), roof: 'flat',
+        tint: painted ? r.pick(PLASTER_TINTS) : r.pick(BRICK_TINTS),
+        extras: ex((rr, nb) => ({ pilasters: rr() < 0.3, pilLayer: rr.pick([L.LIMESTONE, L.PRECAST]), bands: rr() < 0.35, bandLayer: rr.pick([L.LIMESTONE, L.PRECAST]), cornice: rr() < 0.6,
+          corniceLayer: rr.pick([L.BRICK, L.LIMESTONE]), fireEscape: rr() < 0.5, feBay: rr.int(0, Math.max(0, nb - 2)), windowBoxes: rr() < 0.18, acUnits: rr() < 0.5, roofGarden: rr() < 0.2, solar: rr() < 0.2 })),
+      };
+    }
+    case 'office': {
+      const wall = r.pick([L.PRECAST, L.PRECAST, L.CONCRETE, L.CONCRETE, L.CONCRETE, L.LIMESTONE, L.METAL]);
+      return {
+        wall, base: r.pick([L.PRECAST, L.CONCRETE, L.SLAB, L.LIMESTONE]), roofLayer: L.GRAVEL, win: r.pick([2, 2, 3]), roof: 'flat',
+        tint: wall === L.METAL ? [2.3, 2.3, 2.4] : wall === L.LIMESTONE ? r.pick(STONE_TINTS) : r.pick(CONCRETE_TINTS),
+        extras: ex((rr) => ({ fins: rr() < 0.5, bands: rr() < 0.3, bandLayer: L.PRECAST, acUnits: rr() < 0.4, roofGarden: rr() < 0.35, solar: rr() < 0.4 })),
+      };
+    }
+    case 'tower': {
+      const wall = r.pick([L.METAL, L.METAL, L.METAL, L.CONCRETE, L.LIMESTONE]);
+      return {
+        wall, base: r.pick([L.PRECAST, L.CONCRETE, L.SLAB]), roofLayer: L.GRAVEL, win: wall === L.METAL ? 3 : 2, roof: 'flat',
+        tint: wall === L.METAL ? [1, 1, 1] : wall === L.LIMESTONE ? r.pick(STONE_TINTS) : r.pick(CONCRETE_TINTS),
+        extras: ex((rr) => ({ roofGarden: rr() < 0.2, solar: rr() < 0.3 })),
+      };
+    }
+    default: { // townhouse
+      const brick = r() < 0.3;
+      return {
+        wall: brick ? L.BRICK : L.PLASTER, base: r.pick([brick ? L.BRICK : L.PLASTER, L.RUSTIC]), roofLayer: r() < 0.2 ? L.ZINC : L.CLAY, win: 1,
+        tint: brick ? r.pick(BRICK_TINTS) : r.pick(PLASTER_TINTS), roof: r() < 0.45 ? 'gable' : 'hip',
+        extras: ex((rr) => ({ windowBoxes: rr() < 0.6 })),
+      };
+    }
+  }
+}
+
+/* ---------- shopfront planning ---------- */
+export const SHOP_TYPES = {
+  cafe: { w: 22, sign: [[0.78, 0.16, 0.12], [0.12, 0.36, 0.22], [0.1, 0.18, 0.38], [0.12, 0.12, 0.13]], awning: 0.85, seats: 1, flowers: 0.5 },
+  restaurant: { w: 12, wide: true, sign: [[0.6, 0.1, 0.1], [0.1, 0.1, 0.1], [0.55, 0.35, 0.1], [0.1, 0.25, 0.15]], awning: 0.6, seats: 1, flowers: 0.3 },
+  boutique: { w: 20, sign: [[0.9, 0.85, 0.8], [0.1, 0.1, 0.1], [0.55, 0.2, 0.4], [0.2, 0.3, 0.5]], awning: 0.3, seats: 0, flowers: 0.2 },
+  bakery: { w: 9, sign: [[0.9, 0.65, 0.2], [0.7, 0.45, 0.25], [0.85, 0.25, 0.2]], awning: 0.85, seats: 0.4, flowers: 0.2 },
+  bookshop: { w: 8, sign: [[0.12, 0.25, 0.15], [0.35, 0.15, 0.1], [0.1, 0.15, 0.3]], awning: 0.25, seats: 0, flowers: 0.1 },
+  florist: { w: 8, sign: [[0.15, 0.45, 0.2], [0.8, 0.3, 0.5], [0.9, 0.8, 0.2]], awning: 0.9, seats: 0, flowers: 1 },
+  pharmacy: { w: 7, sign: [[0.05, 0.5, 0.25], [0.05, 0.35, 0.6]], awning: 0, seats: 0, flowers: 0 },
+  bank: { w: 5, wide: true, sign: [[0.1, 0.15, 0.35], [0.15, 0.15, 0.15], [0.4, 0.1, 0.1]], awning: 0, seats: 0, flowers: 0 },
+  barber: { w: 8, sign: [[0.1, 0.2, 0.4], [0.7, 0.1, 0.1], [0.12, 0.12, 0.12]], awning: 0.3, seats: 0, flowers: 0 },
+  lobby: { w: 0, sign: [[0.1, 0.1, 0.12], [0.15, 0.2, 0.3], [0.3, 0.3, 0.32]], awning: 0, seats: 0, flowers: 0 },
+};
+const TILE_TINTS = [[1, 1, 0.97], [0.2, 0.24, 0.24], [0.3, 0.55, 0.45], [0.2, 0.3, 0.55], [0.7, 0.3, 0.22], [0.12, 0.12, 0.13]];
+const FRAME_TINTS = [[0.35, 0.6, 0.42], [0.2, 0.28, 0.5], [0.55, 0.18, 0.15], [0.12, 0.12, 0.12], [0.85, 0.82, 0.75], [0.55, 0.4, 0.2]];
+
+function makeUnit(k0, k1, type, r) {
+  const T = SHOP_TYPES[type];
+  const awn = r() < T.awning, c = r.pick(AWNING_TINTS);
+  return {
+    k0, k1, type, sign: r.pick(T.sign), awning: awn, awningCols: [c, r() < 0.7 ? [1.0, 0.98, 0.92] : c], seats: type !== 'lobby' && r() < T.seats, flowers: r() < T.flowers ? 1 + Math.floor(r() * 2) : 0,
+    door: r() < 0.5 ? 'L' : 'R', neon: type !== 'lobby' && type !== 'bank' && r() < 0.5, neonCol: r.pick([[1, 0.12, 0.08], [0.1, 0.8, 1], [1, 0.6, 0.1]]),
+    tile: r.pick(TILE_TINTS), frame: r.pick(FRAME_TINTS),
+  };
+}
+function pickType(r, wide) {
+  const names = Object.keys(SHOP_TYPES).filter((n) => n !== 'lobby' && (wide || !SHOP_TYPES[n].wide));
+  let sum = 0; for (const n of names) sum += SHOP_TYPES[n].w;
+  let x = r() * sum; for (const n of names) { x -= SHOP_TYPES[n].w; if (x <= 0) return n; }
+  return names[0];
+}
+function planShops(b, nb, r) {
+  const st = b.style, units = [];
+  const runsOf = (skip) => { const runs = []; let cur = []; for (let k = 0; k < nb; k++) { if (skip(k)) { if (cur.length) runs.push(cur); cur = []; } else cur.push(k); } if (cur.length) runs.push(cur); return runs; };
+  const fill = (runs) => {
+    for (const run of runs) {
+      let i = 0;
+      while (i < run.length) {
+        const rem = run.length - i; let take = Math.min(rem, r.pick([1, 2, 2, 3])); if (rem - take === 1) take = rem;
+        units.push(makeUnit(run[i], run[i + take - 1] + 1, pickType(r, take >= 2), r)); i += take;
+      }
+    }
+  };
+  if (nb >= 2 && (st === 'brick' || st === 'haussmann' || (st === 'townhouse' && nb >= 3 && r() < 0.3))) fill(runsOf((k) => k === b.doorBay));
+  else if ((st === 'office' || st === 'tower') && nb >= 3) {
+    const len = nb >= 6 ? 3 : 2, k0 = Math.floor((nb - len) / 2);
+    units.push(makeUnit(k0, k0 + len, 'lobby', r));
+    if (st === 'office' && r() < 0.4) fill(runsOf((k) => k >= k0 && k < k0 + len));
+  }
+  return units;
+}
+
 /* ---------- building record ---------- */
 export function makeBuilding(o) {
   const S = STYLES[o.style], r = mulberry32(o.seed);
@@ -47,24 +156,24 @@ export function makeBuilding(o) {
     if (w - 2 * i2 > 10 && d - 2 * i2 > 10) tiers.push({ w: w - 2 * i2, d: d - 2 * i2, ox: 0, oz: 0, y0: yAt(f2), y1: H });
     else tiers[1].y1 = H;
   }
-  let tint = [1, 1, 1];
-  if (o.style === 'townhouse') tint = r.pick(PLASTER_TINTS);
-  else if (o.style === 'brick') { const k = r.range(0.85, 1.12); tint = [k * r.range(0.95, 1.05), k, k * r.range(0.9, 1.05)]; }
-  else if (o.style === 'haussmann') { const k = r.range(0.93, 1.05); tint = [k, k * 0.99, k * r.range(0.94, 1.0)]; }
-  else if (o.style === 'office') { const k = r.range(0.8, 1.15); tint = [k, k, k * r.range(0.96, 1.04)]; }
-  const roofH = S.roofType === 'mansard' ? fh * 1.25 : S.roofType === 'hip' ? Math.min(w, d) * 0.32 : 0;
+  const V = pickVariant(o.style, r);
+  const roofType = V.roof, roofH = roofType === 'mansard' ? fh * 1.25 : roofType === 'hip' ? Math.min(w, d) * 0.32 : roofType === 'gable' ? Math.min(w, d) * 0.3 : 0;
+  const nbFront = Math.max(1, Math.round(w / bay));
   const b = {
     id: o.id, seed: o.seed, style: o.style, cx: o.cx, cz: o.cz, angle: o.angle || 0, w, d, opts: { ...o },
-    floors, fh, gh, bay, tiers, H, roofType: S.roofType, roofH,
-    wall: S.wall, base: S.base, roofLayer: S.roof, win: S.win, tint,
-    glassTint: o.style === 'tower' ? r.pick(GLASS_TINTS) : [0.55, 0.62, 0.66],
-    mirror: o.style === 'tower' ? 0.38 : o.style === 'office' ? 0.18 : 0,
+    floors, fh, gh, bay, tiers, H, roofType, roofH,
+    wall: V.wall, base: V.base, roofLayer: V.roofLayer, win: V.win, tint: V.tint,
+    glassTint: o.style === 'tower' || o.style === 'office' ? r.pick(GLASS_TINTS) : [0.55, 0.62, 0.66],
+    mirror: o.style === 'tower' ? r.range(0.28, 0.5) : o.style === 'office' ? r.range(0.1, 0.28) : 0,
     shutter: r.pick(SHUTTER_TINTS), awning: r.chance(0.6) ? r.pick(AWNING_TINTS) : null,
     blank: { left: !!o.blankLeft, right: !!o.blankRight },
     antenna: o.style === 'tower' && r.chance(0.55),
     seedF: ((o.id * 7.31) % 50),
     demolished: false,
+    ...V.extras(r, nbFront),
   };
+  b.doorBay = (o.style === 'brick' ? nbFront - 1 : Math.floor(nbFront / 2));
+  b.shops = planShops(b, nbFront, mulberry32(o.seed ^ 0x77aa55));
   b.matrix = new THREE.Matrix4().makeRotationY(b.angle).setPosition(o.cx, 0, o.cz);
   b.inverse = b.matrix.clone().invert();
   const box = new THREE.Box3();
@@ -99,15 +208,15 @@ export function roofPolys(b) {
     const T = [[ox - hw + m, y1, oz + hd - m], [ox + hw - m, y1, oz + hd - m], [ox + hw - m, y1, oz - hd + m], [ox - hw + m, y1, oz - hd + m]];
     return { kind: 'mansard', B, T, slopes: [[B[0], B[1], T[1], T[0]], [B[1], B[2], T[2], T[1]], [B[2], B[3], T[3], T[2]], [B[3], B[0], T[0], T[3]]], top: [T[0], T[1], T[2], T[3]], bottom: [B[3], B[2], B[1], B[0]] };
   }
-  if (b.roofType === 'hip') {
-    const o = 0.45, y1 = H + b.roofH, ew = hw + o, ed = hd + o;
+  if (b.roofType === 'hip' || b.roofType === 'gable') {
+    const gab = b.roofType === 'gable', o = gab ? 0.3 : 0.45, y1 = H + b.roofH, ew = hw + o, ed = hd + o;
     const B = [[ox - ew, H, oz + ed], [ox + ew, H, oz + ed], [ox + ew, H, oz - ed], [ox - ew, H, oz - ed]];
-    const along = ew >= ed, rl = Math.max(0.01, along ? ew - ed : ed - ew);
+    const along = ew >= ed, rl = gab ? Math.max(0.01, along ? ew : ed) : Math.max(0.01, along ? ew - ed : ed - ew);
     const R0 = along ? [ox - rl, y1, oz] : [ox, y1, oz + rl], R1 = along ? [ox + rl, y1, oz] : [ox, y1, oz - rl];
     const slopes = along
       ? [[B[0], B[1], R1, R0], [B[1], B[2], R1], [B[2], B[3], R0, R1], [B[3], B[0], R0]]
       : [[B[0], B[1], R0], [B[1], B[2], R1, R0], [B[2], B[3], R1], [B[3], B[0], R0, R1]];
-    return { kind: 'hip', B, slopes, top: null, bottom: [B[3], B[2], B[1], B[0]] };
+    return { kind: gab ? 'gable' : 'hip', B, slopes, top: null, bottom: [B[3], B[2], B[1], B[0]] };
   }
   return null;
 }
@@ -134,7 +243,7 @@ export function buildingVolumes(b) {
     if (R.top) faces.push({ verts: R.top, tag: { kind: 'roof' } });
     faces.push({ verts: R.bottom, tag: { kind: 'bottom' } });
     const t = b.tiers[b.tiers.length - 1];
-    const ex = R.kind === 'hip' ? 0.45 : 0;
+    const ex = R.kind === 'hip' ? 0.45 : R.kind === 'gable' ? 0.3 : 0;
     vols.push({ faces, min: [t.ox - t.w / 2 - ex, t.y1, t.oz - t.d / 2 - ex], max: [t.ox + t.w / 2 + ex, t.y1 + b.roofH, t.oz + t.d / 2 + ex] });
   }
   return vols;
@@ -176,7 +285,7 @@ function addRoofShape(b, G) {
   G.set(b.roofLayer, [1, 1, 1], NOFAC);
   for (const s of R.slopes) G.poly(s, slopeUV(s));
   if (R.top) G.poly(R.top, (q) => [q[0], -q[2]]);
-  if (R.kind === 'hip') G.poly(R.bottom, (q) => [q[0], q[2]]);
+  if (R.kind === 'hip' || R.kind === 'gable') G.poly(R.bottom, (q) => [q[0], q[2]]);
 }
 
 /* ---------- LOD0: detailed facades ---------- */
@@ -188,9 +297,10 @@ export function buildDetailed(b, G, Gg) {
     if (ti < b.tiers.length - 1 || b.roofType === 'flat') flatRoof(b, G, t, ti, r);
   });
   if (b.roofType === 'mansard') mansard(b, G, Gg, r);
-  if (b.roofType === 'hip') { addRoofShape(b, G); chimneys(b, G, r, b.H + b.roofH * 0.55, 1); }
+  if (b.roofType === 'hip' || b.roofType === 'gable') { addRoofShape(b, G); chimneys(b, G, r, b.H + b.roofH * (b.roofType === 'gable' ? 0.7 : 0.55), 1); }
   // haussmann: main cornice under the mansard
   if (b.style === 'haussmann') band(b, G, b.tiers[0], b.H - 0.55, 0.55, 0.45, L.LIMESTONE);
+  if (b.cornice) band(b, G, b.tiers[0], b.H - 0.5, 0.5, 0.25, b.corniceLayer, [1.1, 1.08, 1.05]);
 }
 
 function band(b, G, t, y, h, prot, layer, tint = b.tint) { // horizontal ring moulding around a tier
@@ -216,14 +326,18 @@ function detailedSide(b, G, Gg, t, ti, F, r) {
   for (let y = Math.max(t.y0, b.gh); y < t.y1 - 0.01; y += b.fh, f++) rows.push({ y0: y, y1: Math.min(t.y1, y + b.fh), idx: f });
   const lastIdx = rows[rows.length - 1].idx;
   const tower = b.style === 'tower';
+  const shopsOn = ti === 0 && F.side === 0 && !blank && b.shops && b.shops.length > 0;
+  const covered = new Set(); if (shopsOn) for (const U of b.shops) for (let k = U.k0; k < U.k1; k++) covered.add(k);
 
   for (const row of rows) {
     const ground = row.idx === 0, layer = ground ? b.base : b.wall, rh = row.y1 - row.y0;
     if (blank) { G.set(layer, b.tint, NOFAC); G.facadeRect(F, 0, F.len, row.y0, row.y1); continue; }
     if (tower && !ground) { curtainRow(b, G, Gg, F, row, nb, be, seed); continue; }
     const spec = ground ? WIN.ground : WIN[b.win];
-    const doorBay = ground ? (b.style === 'brick' ? nb - 1 : Math.floor(nb / 2)) : -1;
+    const doorBay = ground ? b.doorBay : -1;
+    if (ground && shopsOn) shopfront(b, G, Gg, F, row, be, seed);
     for (let k = 0; k < nb; k++) {
+      if (ground && shopsOn && covered.has(k)) continue;
       const u0 = k * be, u1 = u0 + be;
       const isDoor = k === doorBay && F.side === 0;
       let ww = spec.ww * be, wh = spec.wh * rh, sill = spec.sill * rh;
@@ -256,20 +370,156 @@ function detailedSide(b, G, Gg, t, ti, F, r) {
       if (!ground && ww > 0.9) G.facadeRect(F, (wl + wr) / 2 - fw / 2, (wl + wr) / 2 + fw / 2, wb, wt, fo);
       if (!ground && wh > 1.3) G.facadeRect(F, wl, wr, wt - wh * 0.28, wt - wh * 0.28 + fw, fo);
       ornaments(b, G, F, row, ground, { wl, wr, wb, wt, ww, wh, u0, u1 }, r);
+      extras(b, G, F, row, ground, { wl, wr, wb, wt, ww, wh, u0, u1 }, r);
     }
     if (b.style === 'haussmann' && !ground && (row.idx === 2 || row.idx === lastIdx) && F.side !== 1 && F.side !== 3) balcony(b, G, F, row.y0, 0, F.len, 0.95);
     if (b.style === 'haussmann' && row.idx >= 2) { G.set(L.LIMESTONE, b.tint, NOFAC); frameBox(G, F, F.len / 2, row.y0 + 0.08, 0, F.len, 0.16, 0.1); }
     if (b.style === 'office' && !ground) { G.set(L.PRECAST, b.tint, NOFAC); frameBox(G, F, F.len / 2, row.y0 + 0.2, 0, F.len, 0.4, 0.12); }
   }
+  if (!blank && b.pilasters) pilasters(b, G, F, t, nb, be);
+  if (!blank && b.bands) bandCourses(b, G, F, rows);
+  if (!blank && F.side === 0 && ti === 0 && b.fireEscape) fireEscape(b, G, F, be, nb, rows);
   // ground floor cornice / sign band
   if (!blank && ti === 0) {
     if (b.style === 'haussmann') { G.set(L.LIMESTONE, b.tint, NOFAC); frameBox(G, F, F.len / 2, b.gh - 0.2, 0, F.len, 0.4, 0.28); }
-    if (b.style === 'brick' && F.side === 0) { G.set(L.METAL, [1.6, 1.6, 1.6], NOFAC); frameBox(G, F, F.len / 2, b.gh - 0.35, 0, F.len, 0.6, 0.12); }
-    if (b.style === 'office' || b.style === 'tower') { G.set(L.METAL, [1, 1, 1], NOFAC); frameBox(G, F, F.len / 2, b.gh - 0.3, 0, F.len, 0.6, 0.25); }
+    if (b.style === 'brick' && F.side === 0 && !shopsOn) { G.set(L.METAL, [1.6, 1.6, 1.6], NOFAC); frameBox(G, F, F.len / 2, b.gh - 0.35, 0, F.len, 0.6, 0.12); }
+    if ((b.style === 'office' || b.style === 'tower') && !shopsOn) { G.set(L.METAL, [1, 1, 1], NOFAC); frameBox(G, F, F.len / 2, b.gh - 0.3, 0, F.len, 0.6, 0.25); }
   }
-  if (!blank && b.style === 'office') { // vertical fins
+  if (!blank && b.style === 'office' && b.fins) { // vertical fins
     G.set(L.PRECAST, b.tint, NOFAC);
     for (let k = 0; k <= nb; k++) frameBox(G, F, Math.min(Math.max(k * be, 0.15), F.len - 0.15), (Math.max(t.y0, b.gh) + t.y1) / 2, 0, 0.3, t.y1 - Math.max(t.y0, b.gh), 0.35);
+  }
+}
+
+/* ---------- shopfronts ---------- */
+// Ground-floor retail units on the street side: piers, ceramic bulkhead, recessed shop glass (always-lit interior),
+// framed panes, glass door, fascia sign with glowing pseudo-lettering, striped awning, neon 'open' sign.
+function shopfront(b, G, Gg, F, row, be, seed) {
+  const gh = row.y1;
+  b.shops.forEach((U, ui) => {
+    const lobby = U.type === 'lobby', u0 = U.k0 * be, u1 = U.k1 * be, w = u1 - u0;
+    const dp = lobby ? 0.12 : 0.22, pier = lobby ? 0.15 : 0.28, bulk = lobby ? 0.02 : 0.55;
+    const signH = lobby ? 0.5 : Math.min(0.85, gh * 0.2), yS1 = gh - 0.48, yS0 = yS1 - signH, yTop = yS0 - 0.08;
+    const uA = u0 + pier, uB = u1 - pier, doorW = lobby ? Math.min(2.4, (uB - uA) * 0.5) : 1.05;
+    const sd = -(seed + 1 + ui * 0.31); // negative seed marks a shop interior (lit all day)
+    const wood = b.style === 'haussmann' || b.style === 'townhouse' || b.style === 'brick';
+    const doorL = U.door === 'L', yL = doorL ? 0 : bulk, yR = doorL ? bulk : 0;
+    const gA = doorL ? uA + doorW : uA, gB = gA + (uB - uA) - doorW, wg = gB - gA, ph = yTop - bulk;
+    // piers + header wall (flush with the facade)
+    G.set(b.base, b.tint, NOFAC);
+    G.facadeRect(F, u0, uA, 0, gh); G.facadeRect(F, uB, u1, 0, gh); G.facadeRect(F, uA, uB, yTop, gh);
+    // reveals
+    G.quad(P(F, uA, yL, 0), P(F, uA, yL, -dp), P(F, uA, yTop, -dp), P(F, uA, yTop, 0), [0, yL, dp, yL, dp, yTop, 0, yTop]);
+    G.quad(P(F, uB, yR, -dp), P(F, uB, yR, 0), P(F, uB, yTop, 0), P(F, uB, yTop, -dp), [0, yR, dp, yR, dp, yTop, 0, yTop]);
+    G.quad(P(F, uA, yTop, -dp), P(F, uB, yTop, -dp), P(F, uB, yTop, 0), P(F, uA, yTop, 0), [uA, 0, uB, 0, uB, dp, uA, dp]);
+    if (!lobby) { // glazed-tile bulkhead under the window
+      G.set(L.CERAMIC, U.tile, NOFAC);
+      G.facadeRect(F, gA, gB, 0, bulk, -dp + 0.005, 1);
+      G.quad(P(F, gA, bulk, 0), P(F, gB, bulk, 0), P(F, gB, bulk, -dp), P(F, gA, bulk, -dp), [gA, 0, gB, 0, gB, dp, gA, dp]);
+    }
+    // shop glass
+    const np = Math.max(1, Math.ceil(wg / 2.3));
+    for (let k = 0; k < np; k++) {
+      const a = gA + (k * wg) / np, c = gA + ((k + 1) * wg) / np;
+      Gg.set(0, [0.62, 0.7, 0.75], [ui * 5 + k, 0, c - a - 0.04, ph], sd - k * 0.17);
+      Gg.quad(P(F, a + 0.02, bulk, -dp), P(F, c - 0.02, bulk, -dp), P(F, c - 0.02, yTop, -dp), P(F, a + 0.02, yTop, -dp), [0, 0, 1, 0, 1, 1, 0, 1]);
+    }
+    // frames
+    const fl = wood ? L.WOOD : L.METAL, ft = wood ? U.frame.map((x) => x * 2.6) : [1, 1, 1], fw = 0.06, fo = -dp + 0.03;
+    G.set(fl, ft, NOFAC);
+    for (let k = 0; k <= np; k++) { const uu = Math.min(gB - fw / 2, Math.max(gA + fw / 2, gA + (k * wg) / np)); G.facadeRect(F, uu - fw / 2, uu + fw / 2, bulk, yTop, fo); }
+    G.facadeRect(F, gA, gB, bulk, bulk + fw * 1.5, fo); G.facadeRect(F, gA, gB, yTop - fw * 1.5, yTop, fo);
+    if (!lobby && ph > 2.6) G.facadeRect(F, gA, gB, 2.3, 2.3 + fw, fo);
+    // door
+    const du0 = doorL ? uA : uB - doorW, du1 = du0 + doorW, dh = Math.min(lobby ? yTop - 0.4 : 2.3, yTop - 0.1);
+    Gg.set(0, [0.6, 0.68, 0.72], [ui * 5 + 9, 0, doorW - 0.12, dh], sd - 0.9);
+    Gg.quad(P(F, du0 + 0.06, 0, -dp - 0.04), P(F, du1 - 0.06, 0, -dp - 0.04), P(F, du1 - 0.06, dh, -dp - 0.04), P(F, du0 + 0.06, dh, -dp - 0.04), [0, 0, 1, 0, 1, 1, 0, 1]);
+    G.set(fl, ft, NOFAC);
+    G.facadeRect(F, du0 + 0.02, du0 + 0.08, 0, dh + 0.07, -dp - 0.01); G.facadeRect(F, du1 - 0.08, du1 - 0.02, 0, dh + 0.07, -dp - 0.01);
+    G.facadeRect(F, du0 + 0.02, du1 - 0.02, dh, dh + 0.07, -dp - 0.01);
+    G.set(L.METAL, [3, 3, 3], NOFAC); frameBox(G, F, doorL ? du1 - 0.22 : du0 + 0.22, 1.0, -dp - 0.02, 0.04, 0.5, 0.06);
+    G.set(b.base, b.tint, NOFAC); G.facadeRect(F, du0, du1, dh + 0.07, yTop, -dp + 0.01);
+    if (lobby) { G.set(L.METAL, [1.2, 1.2, 1.25], NOFAC); frameBox(G, F, (uA + uB) / 2, yTop - 0.1, 0, uB - uA, 0.12, 1.3); }
+    // fascia sign (glowing pseudo-lettering) and neon
+    Gg.set(0, U.sign, [-1, 0, uB - uA, signH], sd - 0.5);
+    Gg.quad(P(F, uA, yS0, 0.04), P(F, uB, yS0, 0.04), P(F, uB, yS1, 0.04), P(F, uA, yS1, 0.04), [0, 0, 1, 0, 1, 1, 0, 1]);
+    if (U.neon && !lobby && wg > 1.4) {
+      const nu = doorL ? gB - 0.8 : gA + 0.3;
+      Gg.set(0, U.neonCol, [-2, 0, 0.5, 0.22], sd - 0.3);
+      Gg.quad(P(F, nu, bulk + 1.35, -dp + 0.02), P(F, nu + 0.5, bulk + 1.35, -dp + 0.02), P(F, nu + 0.5, bulk + 1.57, -dp + 0.02), P(F, nu, bulk + 1.57, -dp + 0.02), [0, 0, 1, 0, 1, 1, 0, 1]);
+    }
+    // striped awning
+    if (U.awning && !lobby) {
+      const y0 = yTop - 0.02, y1 = yTop - 0.52, ext = 1.1, ua = uA - 0.15, ub = uB + 0.15, n = Math.max(2, Math.round((ub - ua) / 0.42)), st = (ub - ua) / n;
+      for (let i = 0; i < n; i++) {
+        const s0 = ua + i * st, s1 = s0 + st; G.set(L.PLASTER, U.awningCols[i & 1], NOFAC);
+        G.quad(P(F, s0, y1, ext), P(F, s1, y1, ext), P(F, s1, y0, 0.04), P(F, s0, y0, 0.04), [s0, 0, s1, 0, s1, 1.2, s0, 1.2]);
+        G.quad(P(F, s0, y1 - 0.22, ext), P(F, s1, y1 - 0.22, ext), P(F, s1, y1, ext), P(F, s0, y1, ext), [s0, 0, s1, 0, s1, 0.22, s0, 0.22]);
+      }
+      G.set(L.PLASTER, [0.35, 0.33, 0.3], NOFAC);
+      G.quad(P(F, ua, y0, 0.04), P(F, ub, y0, 0.04), P(F, ub, y1, ext), P(F, ua, y1, ext), [ua, 0, ub, 0, ub, 1.2, ua, 1.2]);
+    }
+    void w;
+  });
+}
+
+const GREEN = [0.2, 0.42, 0.12];
+function windowBox(b, G, F, w, r) { // wooden box with a flowering border of blobs
+  const u = (w.wl + w.wr) / 2, bw = w.ww * 0.95, y = w.wb - 0.02;
+  G.set(L.WOOD, [1.3, 0.9, 0.7], NOFAC); frameBox(G, F, u, y - 0.1, 0, bw, 0.2, 0.2);
+  const n = Math.max(3, Math.round(bw / 0.3));
+  for (let i = 0; i < n; i++) {
+    const c = P(F, u - bw / 2 + ((i + 0.5) * bw) / n, y + 0.1 + r() * 0.07, 0.1);
+    G.set(L.PLASTER, r() < 0.4 ? GREEN : r.pick(b.flowerPalette), NOFAC); G.blob(c[0], c[1], c[2], 0.085 + r() * 0.04);
+  }
+}
+function extras(b, G, F, row, ground, w, r) {
+  if (ground) return;
+  if (b.windowBoxes && F.side === 0 && row.idx <= 5 && w.ww > 0.8 && r() < 0.75) windowBox(b, G, F, w, r);
+  else if (b.acUnits && r() < 0.14) { G.set(L.METAL, [2.6, 2.6, 2.7], NOFAC); frameBox(G, F, (w.wl + w.wr) / 2, w.wb - 0.3, 0, 0.62, 0.4, 0.32); }
+}
+function pilasters(b, G, F, t, nb, be) {
+  const y0 = Math.max(t.y0, b.gh), y1 = t.y1 - (b.cornice ? 0.5 : 0.1);
+  G.set(b.pilLayer, [1.08, 1.06, 1.03], NOFAC);
+  for (let k = 0; k <= nb; k++) frameBox(G, F, Math.min(Math.max(k * be, 0.2), F.len - 0.2), (y0 + y1) / 2, 0, 0.4, y1 - y0, 0.13);
+}
+function bandCourses(b, G, F, rows) {
+  G.set(b.bandLayer, [1.08, 1.06, 1.03], NOFAC);
+  for (const row of rows) if (row.idx >= 2 && row.idx % 3 === 1) frameBox(G, F, F.len / 2, row.y0 + 0.08, 0, F.len, 0.26, 0.1);
+}
+function fireEscape(b, G, F, be, nb, rows) { // NYC-style zig-zag fire escape over two bays
+  if (nb < 3) return;
+  const kc = Math.min(b.feBay, nb - 2), u0 = kc * be + be * 0.12, u1 = (kc + 2) * be - be * 0.12, uc = (u0 + u1) / 2, dep = 0.95;
+  const ys = rows.filter((rw) => rw.idx >= 2).map((rw) => rw.y0 + 0.82);
+  G.set(L.METAL, [0.9, 0.9, 0.95], NOFAC);
+  ys.forEach((y, i) => {
+    frameBox(G, F, uc, y, 0, u1 - u0, 0.05, dep);
+    frameBox(G, F, uc, y + 1.0, dep - 0.04, u1 - u0, 0.04, 0.04);
+    const n = Math.max(3, Math.round((u1 - u0) / 0.32));
+    for (let k = 0; k <= n; k++) frameBox(G, F, u0 + ((u1 - u0) * k) / n, y + 0.5, dep - 0.04, 0.02, 1.0, 0.02, true);
+    for (const uu of [u0, u1]) for (let kk = 1; kk <= 3; kk++) { const c = P(F, uu, y + 0.5, (dep * kk) / 4); G.box(c[0], c[1], c[2], 0.02, 1.0, 0.02, BAR_SKIP); }
+    if (i < ys.length - 1) {
+      const a = i % 2 ? u1 - 0.3 : u0 + 0.3, c2 = i % 2 ? u0 + 0.3 : u1 - 0.3, y2 = ys[i + 1];
+      G.quad(P(F, a, y, 0.25), P(F, a, y, 0.8), P(F, c2, y2, 0.8), P(F, c2, y2, 0.25), [0, 0, 1, 0, 1, 1, 0, 1]);
+      G.quad(P(F, a, y, 0.8), P(F, a, y, 0.25), P(F, c2, y2, 0.25), P(F, c2, y2, 0.8), [0, 0, 1, 0, 1, 1, 0, 1]);
+    }
+  });
+}
+function roofExtras(b, G, t, y, r) { // green roof patch with shrubs/flowers, tilted solar panels
+  const hw = t.w / 2 - 1.2, hd = t.d / 2 - 1.2; if (hw < 2 || hd < 2) return;
+  if (b.roofGarden) {
+    const z0 = t.oz - hd, z1 = t.oz - hd + hd, gy = y + 0.04;
+    G.set(L.GRASS, [1, 1, 1], NOFAC);
+    G.quad([t.ox - hw, gy, z1], [t.ox + hw, gy, z1], [t.ox + hw, gy, z0], [t.ox - hw, gy, z0], [-hw, -z1, hw, -z1, hw, -z0, -hw, -z0]);
+    for (let i = 0; i < 9; i++) { G.set(L.PLASTER, i < 5 ? GREEN : r.pick(b.flowerPalette), NOFAC); G.blob(t.ox + r.range(-hw, hw), gy + 0.28, r.range(z0 + 0.3, z1 - 0.3), 0.3 + r() * 0.2); }
+  }
+  if (b.solar) {
+    const rows = r.int(2, 3), cols = Math.min(r.int(3, 5), Math.floor((2 * hw) / 1.8)), x0 = t.ox - (cols * 1.8) / 2, zb = t.oz + hd - 0.5;
+    G.set(L.METAL, [0.2, 0.45, 1.5], NOFAC);
+    for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) {
+      const x = x0 + j * 1.8, zL = zb - i * 2.2, zH = zL - 1.3;
+      G.quad([x, y + 0.35, zL], [x + 1.6, y + 0.35, zL], [x + 1.6, y + 0.9, zH], [x, y + 0.9, zH], [0, 0, 1.6, 0, 1.6, 1.3, 0, 1.3]);
+    }
   }
 }
 
@@ -318,7 +568,7 @@ function balcony(b, G, F, y, u0, u1, depth) { // slab + wrought iron railing
 
 function curtainRow(b, G, Gg, F, row, nb, be, seed) {
   const rh = row.y1 - row.y0, spand = rh * (1 - WIN[3].wh);
-  G.set(L.METAL, [1.4, 1.45, 1.5], NOFAC); // spandrel panel
+  if (b.wall === L.METAL) G.set(L.METAL, [1.4, 1.45, 1.5], NOFAC); else G.set(b.wall, b.tint, NOFAC); // spandrel panel
   G.facadeRect(F, 0, F.len, row.y0, row.y0 + spand, -0.05);
   for (let k = 0; k < nb; k++) {
     const u0 = k * be, wl = u0 + be * 0.02, wr = u0 + be * 0.98, wb = row.y0 + spand, wt = row.y1;
@@ -345,6 +595,7 @@ function flatRoof(b, G, t, ti, r) {
   G.box(t.ox, y + ph + 0.05, t.oz + hd - th / 2, t.w + 0.1, 0.1, th + 0.1, ['ny']);
   G.box(t.ox, y + ph + 0.05, t.oz - hd + th / 2, t.w + 0.1, 0.1, th + 0.1, ['ny']);
   if (ti < b.tiers.length - 1) return;
+  roofExtras(b, G, t, y, r);
   // rooftop equipment
   const ac = r.int(1, 3 + (b.style === 'office' ? 3 : 0));
   G.set(L.METAL, [3.2, 3.2, 3.2], NOFAC);

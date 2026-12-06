@@ -33,8 +33,8 @@ export function buildGround(layout) {
       }
       R.push(G2.add(q.p, G2.mul(nr, hw))); Lf.push(G2.sub(q.p, G2.mul(nr, hw)));
     });
-    const flags = (ch.avenue ? 1 : 0) + (ch.cross.a ? 2 : 0) + (ch.cross.b ? 4 : 0);
-    G.set(L.ASPHALT, [1, 1, 1], [len, ch.w, ch.lanes, -1 - flags], (ch.id * 0.618) % 1);
+    const flags = (ch.avenue ? 1 : 0) + (ch.cross.a ? 2 : 0) + (ch.cross.b ? 4 : 0) + (ch.cobble ? 8 : 0);
+    G.set(ch.cobble ? L.COBBLE : L.ASPHALT, [1, 1, 1], [len, ch.w, ch.lanes, -1 - flags], (ch.id * 0.618) % 1);
     for (let i = 0; i < pts.length - 1; i++) {
       const v0 = pts[i].s - ch.s0, v1 = pts[i + 1].s - ch.s0;
       G.quad([R[i][0], 0, R[i][1]], [R[i + 1][0], 0, R[i + 1][1]], [Lf[i + 1][0], 0, Lf[i + 1][1]], [Lf[i][0], 0, Lf[i][1]], [hw, v0, hw, v1, -hw, v1, -hw, v0]);
@@ -53,7 +53,7 @@ export function buildGround(layout) {
       G.quad([c[0], h, c[1]], [a[0], h, a[1]], [ia[0], h, ia[1]], [ic[0], h, ic[1]], [acc + len, 0, acc, 0, acc, 0.3, acc + len, 0.3]);
       acc += len;
     }
-    G.set(L.PAVERS, [1, 1, 1], NOFAC);
+    G.set(b.walk ?? L.PAVERS, [1, 1, 1], NOFAC);
     G.capXZ(b.inner, h, world);
     if (b.lawn) {
       const lh = h + 0.1;

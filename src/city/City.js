@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GeoBuilder } from './GeoBuilder.js';
 import { buildSimple, buildDetailed, buildShadowProxy, makeBuilding } from './BuildingGenerator.js';
 import { buildGround, buildFarGround, StreetProps } from './Streets.js';
+import { buildFurniture } from './Furniture.js';
 import { Trees } from './Trees.js';
 
 const CHUNK_M = 190; // chunk cell size (metres)
@@ -21,6 +22,8 @@ export class City {
 
     const ground = new THREE.Mesh(buildGround(layout), materials.world);
     ground.receiveShadow = true; this.group.add(ground);
+    const furn = new THREE.Mesh(buildFurniture(layout), materials.world);
+    furn.castShadow = true; furn.receiveShadow = true; furn.userData.noAO = true; this.group.add(furn);
     this.far = new THREE.Mesh(buildFarGround(), materials.world); this.far.receiveShadow = true; // outside the AO level
     this.props = new StreetProps(layout, lighting); this.group.add(this.props.group);
     this.props.group.traverse((o) => (o.userData.noAO = true)); // moving / thin props stay out of the height field

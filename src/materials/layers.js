@@ -3,6 +3,7 @@
 export const L = {
   BRICK: 0, LIMESTONE: 1, RUSTIC: 2, PLASTER: 3, PRECAST: 4, RUBBLE: 5, GRAVEL: 6, CLAY: 7,
   ZINC: 8, ASPHALT: 9, PAVERS: 10, CURB: 11, GRASS: 12, METAL: 13, WOOD: 14,
+  HERRING: 15, COBBLE: 16, SLAB: 17, CONCRETE: 18, CERAMIC: 19, WALK: 20,
 };
 
 export const LAYER_DEFS = [
@@ -21,6 +22,12 @@ export const LAYER_DEFS = [
   { key: 'grass', name: 'عشب', meters: 3.0, metal: 0, anti: 1, pom: 0.012 },
   { key: 'metal', name: 'معدن مطلي', meters: 1.0, metal: 0.7, anti: 0, pom: 0 },
   { key: 'wood', name: 'خشب', meters: 1.0, metal: 0, anti: 0, pom: 0.006 },
+  { key: 'herringbone', name: 'طوب رصيف سمكة', meters: 2.0, metal: 0, anti: 1, pom: 0.012 },
+  { key: 'cobble', name: 'حجارة مرصوفة', meters: 2.0, metal: 0, anti: 1, pom: 0.03 },
+  { key: 'slab', name: 'بلاطات حجرية كبيرة', meters: 2.0, metal: 0, anti: 1, pom: 0.004 },
+  { key: 'concrete', name: 'خرسانة مصبوبة بالألواح', meters: 3.0, metal: 0, anti: 0, pom: 0.008 },
+  { key: 'ceramic', name: 'سيراميك واجهات', meters: 1.0, metal: 0, anti: 0, pom: 0.002 },
+  { key: 'walk', name: 'رصيف خرساني', meters: 2.4, metal: 0, anti: 1, pom: 0.004 },
 ];
 
 export const LAYER_COUNT = LAYER_DEFS.length;

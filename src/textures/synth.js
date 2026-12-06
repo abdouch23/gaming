@@ -16,6 +16,7 @@ const rnd = (x, y, s) => hash3(x, y, s) / 4294967296;
 const GX = [1, -1, 0, 0, 0.7071, -0.7071, 0.7071, -0.7071];
 const GY = [0, 0, 1, -1, 0.7071, 0.7071, -0.7071, -0.7071];
 const wrap = (i, p) => ((i % p) + p) % p;
+const fract01 = (x) => x - Math.floor(x);
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const sstep = (a, b, x) => { const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 const mix = (a, b, t) => a + (b - a) * t;
@@ -161,20 +162,147 @@ function recipe(layer, seed, M) {
         pal(o, [0.88, 0.86, 0.82], k); o.ro = 0.88 + 0.06 * n;
       };
     }
-    case L.PRECAST: {
+    case L.PRECAST: { // precast concrete panels: formwork lines, sandblast pores, tie holes with rust runs, water stains, chipped edges
       const blot = coarse(128, (u, v) => fbm(u, v, 4, 4, 5, S));
+      const wet = coarse(128, (u, v) => fbm(u, v, 22, 3, 4, S + 6)); // vertical water-run field
+      const hum = coarse(64, (u, v) => fbm(u, v, 3, 3, 4, S + 8));
       return (u, v, o) => {
-        const pu = u * 2, pv = v * 2, fu = pu - Math.floor(pu), fv = pv - Math.floor(pv), pid = Math.floor(pu) + Math.floor(pv) * 2;
+        const pu = u * 2, pv = v * 2, iu = Math.floor(pu), iv = Math.floor(pv), fu = pu - iu, fv = pv - iv, pid = wrap(iu, 2) + wrap(iv, 2) * 2;
         const e = Math.min(fu, 1 - fu, fv, 1 - fv) * M / 2, n = fbm(u, v, 64, 64, 3, S + 1);
-        // form-tie holes 3x2 per panel
-        const hu = fu * 3, hv = fv * 2, du = (hu - Math.floor(hu) - 0.5) * 0.5, dv = (hv - Math.floor(hv) - 0.5) * 0.75;
-        const hole = Math.sqrt(du * du + dv * dv) * M < 0.022 ? 1 : 0;
-        worley(u, v, 220, 220, S + 2, W);
-        const pore = W[0] < 0.12 ? 0.0008 : 0;
-        if (e < 0.008) { o.h = -0.006; pal(o, [0.3, 0.3, 0.3]); o.ro = 0.6; return; }
-        o.h = 0.001 * n - hole * 0.008 - pore + 0.004 * sstep(0, 0.01, e - 0.008);
-        const k = 0.9 + 0.08 * blot(u, v) + 0.06 * rnd(pid, 1, S) + 0.03 * n - hole * 0.4;
-        pal(o, [0.62, 0.61, 0.58], k); o.ro = 0.84 + 0.08 * n;
+        // 3x2 tie holes per panel; rust runs below them
+        const hu = fu * 3, hv = fv * 2, hi = Math.floor(hu), hj = Math.floor(hv);
+        const cx = (hi + 0.5) / 3, cy = (hj + 0.5) / 2, dx = (fu - cx) * (M / 2), dy = (fv - cy) * (M / 2);
+        const dr = Math.sqrt(dx * dx + dy * dy), hole = dr < 0.02;
+        const run = rnd(pid * 7 + hi * 3 + hj, 31, S) < 0.55 ? Math.exp(-(dx * dx) / (0.014 * 0.014)) * (dy < 0 ? Math.exp(dy / 0.3) : 0) * (0.5 + 0.5 * fbm(u, v, 40, 6, 2, S + 14)) : 0;
+        worley(u, v, 240, 240, S + 2, W); worley(u, v, 70, 70, S + 3, W2);
+        const pore = W[0] < 0.11, bug = W2[0] < 0.045 && W2[2] < 0.5;
+        const board = Math.min(fract01(v * 20), 1 - fract01(v * 20)) * 0.15; // faint formwork boards (15 cm)
+        const stain = sstep(0.1, 0.62, wet(u, v) * 0.7 + 0.3 * fbm(u, v, 9, 9, 3, S + 15) + 0.1) * (0.4 + 0.6 * hum(u, v));
+        if (e < 0.006) { o.h = -0.007; pal(o, [0.26, 0.26, 0.26]); o.ro = 0.7; return; } // control joint
+        const chip = e < 0.03 && fbm(u, v, 120, 120, 2, S + 16) > 0.2 ? 0.0025 : 0;
+        o.h = 0.0009 * n - (hole ? 0.01 : 0) - (pore ? 0.0007 : 0) - (bug ? 0.003 : 0) - (board < 0.0012 ? 0.0008 : 0) - chip + 0.004 * sstep(0, 0.012, e - 0.006);
+        let k = 0.92 + 0.09 * blot(u, v) + 0.08 * rnd(pid, 1, S) + 0.035 * n;
+        k *= 1 - 0.3 * stain; if (pore) k *= 0.82; if (bug) k *= 0.62; if (board < 0.0012) k *= 0.9;
+        if (hole) k *= 0.35; if (chip) k *= 1.08;
+        pal(o, [0.6, 0.595, 0.57], k);
+        if (run > 0.02) { const r = clamp01(run * 0.85); o.r = mix(o.r, 0.4, r); o.g = mix(o.g, 0.21, r); o.b = mix(o.b, 0.12, r); }
+        o.ro = 0.82 + 0.1 * n - 0.1 * stain;
+      };
+    }
+    case L.CONCRETE: { // board-formed (wood-grain) architectural concrete with panel joints and tie cones
+      const blot = coarse(128, (u, v) => fbm(u, v, 3, 3, 5, S));
+      const run = coarse(128, (u, v) => fbm(u, v, 16, 2, 4, S + 7));
+      return (u, v, o) => {
+        const pv = v * 20, ib = Math.floor(pv), fb = pv - ib, go = rnd(ib, 5, S) * 9;
+        const grain = fbm(u + go, v, 26, 1, 3, S + 11) * 0.55 + fbm(u + go * 0.37, v, 110, 1, 2, S + 12) * 0.45;
+        const eb = Math.min(fb, 1 - fb) * 0.15, pu = u * 2, fu = pu - Math.floor(pu), ej = Math.min(fu, 1 - fu) * 1.5;
+        const hu = u * 6, hv = v * 5, dx = (hu - Math.floor(hu) - 0.5) * 0.5, dy = (hv - Math.floor(hv) - 0.5) * 0.6, dr = Math.sqrt(dx * dx + dy * dy);
+        const knot = fbm(u + go, v, 14, 4, 2, S + 13);
+        worley(u, v, 260, 260, S + 2, W);
+        const stain = sstep(0.1, 0.7, run(u, v) * 0.8 + 0.1) * 0.55;
+        const tone = rnd(ib, 1, S) * 0.08 + 0.07 * blot(u, v);
+        if (ej < 0.005) { o.h = -0.008; pal(o, [0.2, 0.2, 0.2]); o.ro = 0.75; return; }
+        let h = grain * 0.0016 + (knot > 0.45 ? -0.0006 : 0) - (eb < 0.0013 ? 0.0016 : 0) - (W[0] < 0.1 ? 0.0006 : 0);
+        let k = 0.86 + tone + grain * 0.07; k *= 1 - 0.28 * stain; if (eb < 0.0013) k *= 0.8; if (W[0] < 0.1) k *= 0.82;
+        if (dr < 0.024) { h -= 0.012 * (1 - dr / 0.024); k *= 0.55 + 0.45 * (dr / 0.024); }
+        else if (dr < 0.036) k *= 0.9; // ring around the cone
+        pal(o, [0.5, 0.49, 0.47], k); o.ro = 0.84 + 0.08 * grain - 0.12 * stain; o.h = h;
+      };
+    }
+    case L.HERRING: { // 20x10 cm clay pavers laid in a 90-degree herringbone, sand joints, wear and moss
+      const tones = [[0.56, 0.27, 0.2], [0.6, 0.3, 0.22], [0.5, 0.24, 0.18], [0.58, 0.33, 0.25], [0.53, 0.28, 0.22], [0.46, 0.23, 0.19]];
+      const dirt = coarse(64, (u, v) => fbm(u, v, 3, 3, 4, S + 3));
+      const moss = coarse(64, (u, v) => fbm(u, v, 6, 6, 4, S + 4));
+      return (u, v, o) => {
+        const px = u * 20, py = v * 20, a = Math.floor(px), b = Math.floor(py), fx = px - a, fy = py - b;
+        const d = wrap(a - b, 4), Bn = wrap(Math.floor((a - b) / 4), 5);
+        let id, al, ac;
+        if (d === 0) { id = Bn * 41 + wrap(b, 20); al = fx * 0.5; ac = fy; }
+        else if (d === 1) { id = Bn * 41 + wrap(b, 20); al = 0.5 + fx * 0.5; ac = fy; }
+        else if (d === 2) { id = Bn * 41 + wrap(b, 20) + 977; al = 0.5 + fy * 0.5; ac = fx; }
+        else { id = Bn * 41 + wrap(b + 1, 20) + 977; al = fy * 0.5; ac = fx; }
+        const e = Math.min(Math.min(al, 1 - al) * 0.2, Math.min(ac, 1 - ac) * 0.1), n = fbm(u, v, 80, 80, 3, S + 1), dm = dirt(u, v), mo = moss(u, v);
+        if (e < 0.0022) { // sand joint
+          o.h = -0.0035; const g = 0.78 + 0.2 * n; pal(o, [0.5 * g, 0.44 * g, 0.34 * g]);
+          if (mo > 0.25 && dm > -0.1) { o.r = mix(o.r, 0.18, 0.55); o.g = mix(o.g, 0.24, 0.55); o.b = mix(o.b, 0.1, 0.55); }
+          o.ro = 0.95; return;
+        }
+        const c = tones[hash3(id, 3, S) % tones.length];
+        worley(u, v, 200, 200, S + 6, W);
+        o.h = 0.003 * Math.sqrt(sstep(0, 0.005, e - 0.0022)) + 0.0009 * n + (rnd(id, 4, S) - 0.5) * 0.0016 - (W[0] < 0.12 ? 0.0007 : 0);
+        let k = 0.88 + 0.2 * rnd(id, 5, S) + 0.07 * n - 0.14 * sstep(0.05, 0.6, dm);
+        if (rnd(id, 6, S) < 0.05) k *= 0.75; // burnt brick
+        pal(o, c, k);
+        o.ro = 0.78 + 0.1 * n + 0.08 * sstep(0.1, 0.5, dm);
+      };
+    }
+    case L.COBBLE: { // granite setts: domed, irregular, mixed grey/warm stone, dirty joints
+      const B = makeBond(18, 0.05, 0.075, S, false);
+      const warm = coarse(96, (u, v) => fbm(u, v, 4, 4, 4, S + 3));
+      const moss = coarse(64, (u, v) => fbm(u, v, 7, 7, 4, S + 5));
+      return (u, v, o) => {
+        const id = bondAt(u, v, B, BO), n = fbm(u, v, 72, 72, 3, S + 1), nl = fbm(u, v, 14, 14, 3, S + 2);
+        const e = Math.min(BO[0] * M, BO[1] * M) + 0.005 * n;
+        if (e < 0.0065) {
+          o.h = -0.008 - 0.002 * n; const g = 0.55 + 0.25 * n; pal(o, [0.3 * g, 0.26 * g, 0.21 * g]);
+          if (moss(u, v) > 0.22) { o.r = mix(o.r, 0.16, 0.5); o.g = mix(o.g, 0.22, 0.5); o.b = mix(o.b, 0.09, 0.5); }
+          o.ro = 0.96; return;
+        }
+        const t = sstep(0.0065, 0.04, e), dome = Math.sqrt(t);
+        worley(u, v, 260, 260, S + 7, W);
+        o.h = 0.02 * dome + (rnd(id, 4, S) - 0.5) * 0.006 + 0.0012 * nl;
+        const g = 0.5 + 0.42 * rnd(id, 1, S), wr = rnd(id, 2, S), wm = warm(u, v);
+        let k = g * (0.9 + 0.2 * dome) * (1 + 0.08 * n);
+        pal(o, [k * (0.97 + 0.07 * wr + 0.03 * wm), k * (0.97 + 0.03 * wr), k * (0.98 - 0.06 * wr - 0.03 * wm)], 0.62);
+        if (W[0] < 0.13) { o.r *= 0.7; o.g *= 0.7; o.b *= 0.72; } else if (W[2] > 0.92) { o.r *= 1.25; o.g *= 1.25; o.b *= 1.25; } // mica speckle
+        o.ro = 0.55 + 0.3 * (1 - dome) + 0.1 * n;
+      };
+    }
+    case L.SLAB: { // large honed granite slabs in running bond, veining and crystal speckle
+      const B = makeBond(4, 0.42, 0.58, S, true);
+      const wm = coarse(96, (u, v) => fbm(u, v, 3, 3, 4, S + 3));
+      return (u, v, o) => {
+        const id = bondAt(u, v, B, BO), e = Math.min(BO[0] * M, BO[1] * M), n = fbm(u, v, 90, 90, 3, S + 1);
+        if (e < 0.0035) { o.h = -0.004; pal(o, [0.17, 0.165, 0.15]); o.ro = 0.92; return; }
+        const vein = Math.pow(1 - Math.abs(fbm(u + rnd(id, 9, S), v, 3, 3, 4, S + 5)), 14), vein2 = Math.pow(1 - Math.abs(fbm(u, v + rnd(id, 8, S), 5, 5, 3, S + 6)), 18);
+        worley(u, v, 320, 320, S + 7, W);
+        const edgeBevel = sstep(0, 0.008, e - 0.0035);
+        o.h = 0.0009 * edgeBevel + 0.0004 * n - (W[0] < 0.1 ? 0.0003 : 0);
+        let k = 0.82 + 0.16 * rnd(id, 1, S) + 0.06 * wm(u, v) + 0.04 * n;
+        k *= 1 - 0.1 * vein - 0.05 * vein2; if (W[0] < 0.12) k *= 0.8; if (W[2] > 0.95) k *= 1.2; if (edgeBevel < 1) k *= 1.1;
+        pal(o, [0.64, 0.62, 0.59], k); o.ro = 0.4 + 0.22 * (1 - edgeBevel) + 0.15 * n + 0.15 * sstep(0.2, 0.6, wm(u, v));
+      };
+    }
+    case L.WALK: { // poured concrete sidewalk: tooled 1.2 m squares, broom finish, aggregate pits, gum, hairline cracks, stains
+      const stain = coarse(96, (u, v) => fbm(u, v, 4, 4, 5, S));
+      const oilC = coarse(64, (u, v) => fbm(u, v, 9, 9, 4, S + 4));
+      return (u, v, o) => {
+        const pu = u * 2, pv = v * 2, iu = Math.floor(pu), iv = Math.floor(pv), fu = pu - iu, fv = pv - iv, pid = wrap(iu, 2) + wrap(iv, 2) * 2;
+        const e = Math.min(fu, 1 - fu, fv, 1 - fv) * 1.2, n = fbm(u, v, 64, 64, 3, S + 1), broom = fbm(u, v, 3, 220, 2, S + 2);
+        worley(u, v, 420, 420, S + 3, W); worley(u + 0.03 * fbm(u, v, 7, 7, 3, S + 20), v + 0.03 * fbm(u, v, 7, 7, 3, S + 21), 4, 4, S + 5, W2);
+        let h = 0.0005 * n + 0.0004 * broom - 0.004 * Math.exp(-e / 0.004) - (W[0] < 0.1 ? 0.0008 : 0);
+        let k = 0.9 + 0.16 * rnd(pid, 1, S) + 0.08 * stain(u, v) + 0.03 * n + 0.025 * broom;
+        if (W[0] < 0.1) k *= 0.74; else if (W[2] > 0.9) k *= 1.12;
+        const sm = sstep(0.2, 0.6, stain(u, v)); k *= 1 - 0.16 * sm;
+        if (e < 0.0035) { k *= 0.5; h -= 0.003; }
+        const crack = W2[1] - W2[0] < 0.0035 && stain(u, v) < -0.02;
+        if (crack) { k *= 0.45; h -= 0.0016; }
+        worley(u, v, 26, 26, S + 8, W);
+        if (W[2] > 0.94 && W[0] < 0.1) { k *= 0.4; } // chewing-gum spots
+        const oil = sstep(0.45, 0.7, oilC(u, v)); k *= 1 - 0.3 * oil;
+        pal(o, [0.6, 0.595, 0.57], k); o.h = h; o.ro = 0.88 + 0.06 * n - 0.2 * oil;
+      };
+    }
+    case L.CERAMIC: { // glazed 15x7.5 cm subway tile (tint for colour): bevels, light grout, crazing
+      return (u, v, o) => {
+        const pv = v * 12, rv = Math.floor(pv), fv = pv - rv, pu = u * 6 + (rv & 1) * 0.5, iu = Math.floor(pu), fu = pu - iu;
+        const e = Math.min(Math.min(fu, 1 - fu) * (M / 6), Math.min(fv, 1 - fv) * (M / 12)), id = wrap(iu, 6) + wrap(rv, 12) * 7, n = fbm(u, v, 48, 48, 2, S + 1);
+        if (e < 0.0024) { o.h = -0.0015; pal(o, [0.62, 0.61, 0.58], 0.9 + 0.1 * n); o.ro = 0.92; return; }
+        worley(u, v, 150, 150, S + 2, W);
+        const craze = W[1] - W[0] < 0.018, bev = sstep(0, 0.004, e - 0.0024);
+        o.h = 0.0016 * bev + 0.0002 * n;
+        let k = 0.9 + 0.07 * rnd(id, 1, S) + 0.03 * n; if (craze) k *= 0.88; if (bev < 1) k *= 0.92 + 0.08 * bev;
+        pal(o, [0.86, 0.86, 0.84], k); o.ro = 0.16 + 0.1 * rnd(id, 2, S) + (craze ? 0.15 : 0) + 0.2 * (1 - bev);
       };
     }
     case L.RUBBLE: {
