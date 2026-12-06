@@ -1,0 +1,17 @@
+/*
+ * Minimal Gen7 vertex shader: pass the incoming vertex position (g1) to the
+ * VUE output register (g115), then write a 5-register VUE through the URB.
+ *
+ * Derived from the public Intel "GEN Graphics" shader dump. The old
+ * intel-gen4asm grammar does not accept the newer WE_normal/WE_all/1Q flags,
+ * so this version uses the compatible align16/align1 forms.
+ *
+ * Assemble: intel-gen4asm -g 7 -o vs_passthrough.g7b vs_passthrough.g7a
+ */
+mov(8) g115<1>F g1<4,4,1>F { align16 };
+mov(8) g114<1>F 0F { align16 };
+mov(8) g116<1>F 0F { align16 };
+mov(8) g117<1>F 0F { align16 };
+mov(8) g113<1>UD g0<4,4,1>UD { align16 };
+or(1) g113.5<1>UD g0.5<0,1,0>UD 0x0000ff00UD { align1 };
+send(8) 0 null g113<4,4,1>F urb 0 used complete mlen 5 rlen 0 { align16 EOT };
