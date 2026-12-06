@@ -1,0 +1,22 @@
+--- a/sys/dev/pci/if_pcn.c	2026-12-02 14:32:05.429670641 +0000
++++ b/sys/dev/pci/if_pcn.c	2026-12-02 14:32:05.432216317 +0000
+@@ -645,6 +645,19 @@
+ 			enaddr[i] = bus_space_read_1(sc->sc_st, sc->sc_sh,
+ 			    PCN32_APROM + i);
+ 		}
++		/*
++		 * QEMU's PCnet returns 0xff for byte reads of the APROM once
++		 * 32-bit I/O mode is selected; CSR12-14 hold the same address.
++		 */
++		if (enaddr[0] == 0xff && enaddr[1] == 0xff &&
++		    enaddr[2] == 0xff) {
++			for (i = 0; i < 3; i++) {
++				uint32_t val;
++				val = pcn_csr_read(sc, LE_CSR12 + i);
++				enaddr[2 * i] = val & 0xff;
++				enaddr[2 * i + 1] = (val >> 8) & 0xff;
++			}
++		}
+ 	}
+ 
+ 	/* Check to see if this is a VMware emulated network interface. */
