@@ -334,8 +334,8 @@ export async function exportCity({ city, trees, opts, onStatus }) {
     const lgeo = lampGeometry(), lmat = new THREE.MeshStandardMaterial({ name: 'M_LampPost', color: 0x24272a, metalness: 0.75, roughness: 0.4 });
     L.lamps.forEach((l, k) => {
       if (!inRegion([l.x, l.z])) return;
-      const m = new THREE.Mesh(lgeo, lmat); m.name = `Lamp_${k}`; m.position.set(l.x, CURB_H, l.z); m.rotation.y = l.ry; lg.add(m);
-      if (opts.collision) pc(l.x, l.z).cylinder(l.x, CURB_H, l.z, 0.18, 7.5, 6);
+      const m = new THREE.Mesh(lgeo, lmat); m.name = `Lamp_${k}`; m.position.set(l.x, l.y ?? CURB_H, l.z); m.rotation.y = l.ry; lg.add(m);
+      if (opts.collision) pc(l.x, l.z).cylinder(l.x, l.y ?? CURB_H, l.z, 0.18, 7.5, 6);
     });
     const cg = new THREE.Group(); cg.name = 'ParkedCars'; root.add(cg);
     const cgeo = carGeometry(); cgeo.deleteAttribute('aEmit');
@@ -363,7 +363,7 @@ export async function exportCity({ city, trees, opts, onStatus }) {
   }
   const meta = {
     seed: L.seed, params: L.params, units: 'meters', region: R === Infinity ? 'all' : { center: [c.x, c.z], radius: R },
-    buildings: buildings.map((b) => ({ id: b.id, style: b.style, floors: b.floors, position: [b.cx, 0, b.cz], angleRad: b.angle, size: [b.w, b.H + b.roofH, b.d], tiers: b.tiers })),
+    buildings: buildings.map((b) => ({ id: b.id, style: b.style, floors: b.floors, position: [b.cx, b.baseY || 0, b.cz], angleRad: b.angle, size: [b.w, b.H + b.roofH, b.d], tiers: b.tiers })),
   };
   files['city.json'] = strToU8(JSON.stringify(meta, null, 1));
   files['README_EXPORT.md'] = strToU8(exportReadme(target));

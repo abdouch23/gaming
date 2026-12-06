@@ -1,0 +1,107 @@
+// Elevated decks: the city highway and road bridges share the same fascia / underside / barrier / pier builder.
+import * as THREE from 'three';
+import { terrain, sstep } from './Terrain.js';
+import { mulberry32 } from '../core/rng.js';
+
+export const HW_W = 24;
+const NOFAC = [0, 0, 0, 0];
+const CONC = [0.72, 0.72, 0.7];
+
+/** wall along p -> q (travel direction), bottom yp0/yq0, top yp1/yq1; sign +1 faces the right-hand side (+n) */
+function wall(G, p, q, yp0, yq0, yp1, yq1, sign, sp, sq) {
+  if (sign > 0) G.quad([p[0], yp0, p[1]], [q[0], yq0, q[1]], [q[0], yq1, q[1]], [p[0], yp1, p[1]], [sp, yp0, sq, yq0, sq, yq1, sp, yp1]);
+  else G.quad([q[0], yq0, q[1]], [p[0], yp0, p[1]], [p[0], yp1, p[1]], [q[0], yq1, q[1]], [sq, yq0, sp, yp0, sp, yp1, sq, yq1]);
+}
+
+/**
+ * samples: [{x, z, y, nx, nz, gnd, s}] along the deck centre line (nx,nz = right-hand unit normal).
+ * Adds fascia, underside, optional barriers and piers.
+ */
+export function addDeckStructure(G, L, S, hw, o = {}) {
+  const { thick = 1.3, barrier = 0, pierEvery = 0, pierCols = [0], pierW = 2.2, pierDepth = 1.8, minClear = 3, beam = 0.8, skipLow = 0.25 } = o;
+  const M = new THREE.Matrix4(), R = new THREE.Matrix4();
+  const bot = S.map((a) => Math.max(a.y - thick, a.gnd - 0.3));
+  const side = (a, k) => [a.x + a.nx * k, a.z + a.nz * k];
+  G.set(L.PRECAST, CONC, NOFAC);
+  for (let i = 0; i < S.length - 1; i++) {
+    const a = S[i], b = S[i + 1], clear = (a.y - a.gnd + b.y - b.gnd) / 2;
+    const low = clear < skipLow;
+    if (!low) {
+      const Ra = side(a, hw), Rb = side(b, hw), La = side(a, -hw), Lb = side(b, -hw);
+      wall(G, Ra, Rb, bot[i], bot[i + 1], a.y, b.y, 1, a.s, b.s);
+      wall(G, La, Lb, bot[i], bot[i + 1], a.y, b.y, -1, a.s, b.s);
+      G.quad([Ra[0], bot[i], Ra[1]], [La[0], bot[i], La[1]], [Lb[0], bot[i + 1], Lb[1]], [Rb[0], bot[i + 1], Rb[1]], [Ra[0], Ra[1], La[0], La[1], Lb[0], Lb[1], Rb[0], Rb[1]]);
+    }
+    if (barrier > 0 && (!low || o.barrierAlways)) {
+      const t = 0.45;
+      for (const sg of [1, -1]) {
+        const o0 = side(a, sg * hw), o1 = side(b, sg * hw), i0 = side(a, sg * (hw - t)), i1 = side(b, sg * (hw - t));
+        wall(G, o0, o1, a.y, b.y, a.y + barrier, b.y + barrier, sg, a.s, b.s);
+        wall(G, i0, i1, a.y, b.y, a.y + barrier, b.y + barrier, -sg, a.s, b.s);
+        const top = sg > 0 ? [o0, o1, i1, i0] : [i0, i1, o1, o0];
+        G.quad([top[0][0], a.y + barrier, top[0][1]], [top[1][0], b.y + barrier, top[1][1]], [top[2][0], b.y + barrier, top[2][1]], [top[3][0], a.y + barrier, top[3][1]], [0, 0, 1, 0, 1, 0.45, 0, 0.45]);
+      }
+    }
+  }
+  if (pierEvery > 0) {
+    for (let i = 1; i < S.length - 1; i += pierEvery) {
+      const a = S[i], clear = a.y - a.gnd;
+      if (clear < minClear) continue;
+      const tx = a.nz, tz = -a.nx, ang = Math.atan2(tx, tz);
+      M.makeTranslation(a.x, 0, a.z).multiply(R.makeRotationY(ang)); G.setTransform(M);
+      G.set(L.PRECAST, CONC, NOFAC);
+      const top = bot[i] - beam, g = a.gnd - 0.8;
+      G.box(0, bot[i] - beam / 2, 0, hw * 1.7, beam, pierDepth + 0.5);
+      for (const c of pierCols) G.box(c * hw, (g + top) / 2, 0, pierW, top - g, pierDepth);
+      G.identity();
+    }
+  }
+}
+
+/* ---------- highway ---------- */
+const smoothArr = (v, k = 3, passes = 3) => {
+  let a = v;
+  for (let p = 0; p < passes; p++) a = a.map((_, i) => { let s = 0, n = 0; for (let j = -k; j <= k; j++) { const q = a[i + j]; if (q !== undefined) { s += q; n++; } } return s / n; });
+  return a;
+};
+
+export function generateHighway(radius, seed) {
+  const r = mulberry32((seed | 0) * 13 + 5), TWO = Math.PI * 2;
+  const th = r() * Math.PI, dir = [Math.cos(th), Math.sin(th)], perp = [-dir[1], dir[0]];
+  const off = (r() - 0.5) * 0.5 * radius, B = radius * 0.1, lam = (radius + 320) * 1.3, ph = r() * TWO, Lh = radius + 360, step = 14, H0 = 9;
+  const P = [];
+  for (let t = -Lh; t <= Lh + 1e-6; t += step) { const lat = off + B * Math.sin((TWO * t) / lam + ph); P.push([dir[0] * t + perp[0] * lat, dir[1] * t + perp[1] * lat, t]); }
+  const raw = P.map(([x, z, t]) => terrain.base(x, z) + H0 * sstep(0, 1, Math.min(t + Lh, Lh - t) / 220));
+  const ys = smoothArr(raw);
+  let s = 0;
+  const S = P.map((p, i) => {
+    const q = P[Math.max(0, i - 1)], n = P[Math.min(P.length - 1, i + 1)];
+    let tx = n[0] - q[0], tz = n[1] - q[1]; const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    if (i) s += Math.hypot(p[0] - P[i - 1][0], p[1] - P[i - 1][1]);
+    return { x: p[0], z: p[1], y: Math.max(ys[i], terrain.base(p[0], p[1])), nx: -tz, nz: tx, gnd: terrain.ground(p[0], p[1]), s };
+  });
+  return { S, w: HW_W, len: s };
+}
+
+/** nearest point on the highway centre line: {d, y, s} (d = lateral distance in metres) */
+export function highwayNearest(H, x, z) {
+  let best = null;
+  const S = H.S;
+  for (let i = 0; i < S.length - 1; i++) {
+    const a = S[i], b = S[i + 1], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1;
+    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (z - a.z) * dz) / l2)), px = a.x + dx * t, pz = a.z + dz * t, d = Math.hypot(x - px, z - pz);
+    if (!best || d < best.d) best = { d, y: a.y + (b.y - a.y) * t, s: a.s + (b.s - a.s) * t, i, t };
+  }
+  return best;
+}
+
+/** road strip + underside + barriers + piers for the highway */
+export function addHighway(G, L, H) {
+  const S = H.S, hw = H.w / 2;
+  G.set(L.ASPHALT, [0.9, 0.9, 0.92], [H.len, H.w, 3, -1 - 1], 0.37);
+  for (let i = 0; i < S.length - 1; i++) {
+    const a = S[i], b = S[i + 1];
+    G.quad([a.x + a.nx * hw, a.y, a.z + a.nz * hw], [b.x + b.nx * hw, b.y, b.z + b.nz * hw], [b.x - b.nx * hw, b.y, b.z - b.nz * hw], [a.x - a.nx * hw, a.y, a.z - a.nz * hw], [hw, a.s, hw, b.s, -hw, b.s, -hw, a.s]);
+  }
+  addDeckStructure(G, L, S, hw, { thick: 1.4, barrier: 0.95, barrierAlways: true, pierEvery: 2, pierCols: [-0.5, 0.5], pierW: 2.3, pierDepth: 2, minClear: 3 });
+}

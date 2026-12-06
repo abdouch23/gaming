@@ -8,6 +8,7 @@ export class GeoBuilder {
   constructor(cap = 4096) {
     this.cap = cap; this.nv = 0; this.ni = 0;
     this.p = new Float32Array(cap * 3); this.n = new Float32Array(cap * 3); this.uv = new Float32Array(cap * 2);
+    this.bs = new Float32Array(cap); this.baseConst = 0; this.baseFn = null;
     this.l = new Float32Array(cap); this.t = new Float32Array(cap * 3); this.f = new Float32Array(cap * 4); this.s = new Float32Array(cap);
     this.i = new Uint32Array(cap * 2);
     this.m = new THREE.Matrix4(); this.nm = new THREE.Matrix3();
@@ -18,7 +19,7 @@ export class GeoBuilder {
   _grow() {
     const c = this.cap * 2, g = (a, k) => { const b = new a.constructor(c * k); b.set(a); return b; };
     this.p = g(this.p, 3); this.n = g(this.n, 3); this.uv = g(this.uv, 2); this.l = g(this.l, 1);
-    this.t = g(this.t, 3); this.f = g(this.f, 4); this.s = g(this.s, 1); this.cap = c;
+    this.t = g(this.t, 3); this.f = g(this.f, 4); this.s = g(this.s, 1); this.bs = g(this.bs, 1); this.cap = c;
   }
   _idx(...a) {
     if (this.ni + a.length > this.i.length) { const b = new Uint32Array(this.i.length * 2); b.set(this.i); this.i = b; }
@@ -39,6 +40,7 @@ export class GeoBuilder {
     const il = 1 / (Math.sqrt(mx * mx + my * my + mz * mz) || 1);
     N[k3] = mx * il; N[k3 + 1] = my * il; N[k3 + 2] = mz * il;
     this.uv[k * 2] = u; this.uv[k * 2 + 1] = v; this.l[k] = this.layer; this.s[k] = this.seed;
+    this.bs[k] = this.baseFn ? this.baseFn(P[k3], P[k3 + 2]) : this.baseConst;
     const T = this.tint, F = this.facade;
     this.t[k3] = T[0]; this.t[k3 + 1] = T[1]; this.t[k3 + 2] = T[2];
     this.f[k * 4] = F[0]; this.f[k * 4 + 1] = F[1]; this.f[k * 4 + 2] = F[2]; this.f[k * 4 + 3] = F[3];
@@ -82,10 +84,11 @@ export class GeoBuilder {
   }
 
   /** horizontal polygon (any simple shape) at height y, facing up; pts = [[x, z], ...] */
-  capXZ(pts, y, uvFn = (x, z) => [x, -z]) {
+  capXZ(pts, y, uvFn = (x, z) => [x, -z], nrm = [0, 1, 0]) {
+    const Y = typeof y === "function" ? y : () => y;
     const tris = THREE.ShapeUtils.triangulateShape(pts.map((q) => new THREE.Vector2(q[0], q[1])), []);
     const base = this.vertexCount;
-    for (const q of pts) { const uv = uvFn(q[0], q[1]); this.vert(q[0], y, q[1], 0, 1, 0, uv[0], uv[1]); }
+    for (const q of pts) { const uv = uvFn(q[0], q[1]); this.vert(q[0], Y(q[0], q[1]), q[1], nrm[0], nrm[1], nrm[2], uv[0], uv[1]); }
     for (const [a, b, c] of tris) {
       const A = pts[a], B = pts[b], C = pts[c];
       const up = (B[1] - A[1]) * (C[0] - A[0]) - (B[0] - A[0]) * (C[1] - A[1]) > 0;
@@ -95,11 +98,13 @@ export class GeoBuilder {
 
   /** vertical walls along a positive-area outline, facing outward, from y0 to y1 */
   wallsXZ(pts, y0, y1, closed = true) {
+    const Y0 = typeof y0 === "function" ? y0 : () => y0, Y1 = typeof y1 === "function" ? y1 : () => y1;
     let acc = 0;
     const n = pts.length, m = closed ? n : n - 1;
     for (let i = 0; i < m; i++) {
       const a = pts[i], b = pts[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      this.quad([b[0], y0, b[1]], [a[0], y0, a[1]], [a[0], y1, a[1]], [b[0], y1, b[1]], [acc + L, y0, acc, y0, acc, y1, acc + L, y1]);
+      const ya0 = Y0(a[0], a[1]), yb0 = Y0(b[0], b[1]), ya1 = Y1(a[0], a[1]), yb1 = Y1(b[0], b[1]);
+      this.quad([b[0], yb0, b[1]], [a[0], ya0, a[1]], [a[0], ya1, a[1]], [b[0], yb1, b[1]], [acc + L, yb0, acc, ya0, acc, ya1, acc + L, yb1]);
       acc += L;
     }
   }
@@ -146,6 +151,7 @@ export class GeoBuilder {
     g.setAttribute('aTint', A(this.t, 3));
     g.setAttribute('aFacade', A(this.f, 4));
     g.setAttribute('aSeed', A(this.s, 1));
+    g.setAttribute('aBase', A(this.bs, 1));
     const idx = this.i.subarray(0, this.ni);
     g.setIndex(n > 65535 ? new THREE.BufferAttribute(idx.slice(), 1) : new THREE.BufferAttribute(Uint16Array.from(idx), 1));
     g.computeBoundingSphere(); g.computeBoundingBox();

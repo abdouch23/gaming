@@ -40,7 +40,7 @@ Body._id = 0;
 
 export class RigidWorld {
   constructor() {
-    this.bodies = []; this.gravity = 13; this.cell = 10; this.hash = new Map();
+    this.groundY = null; this.bodies = []; this.gravity = 13; this.cell = 10; this.hash = new Map();
     this.onBreak = null; // (staticBody, impactSpeed) -> void
     this.onImpact = null; // (point, speed, mass) -> void
     this._boxes = [];
@@ -106,15 +106,16 @@ export class RigidWorld {
     for (const b of B) {
       if (b.state !== DYNAMIC) continue;
       const hv = b.hull, nv = hv.length / 3;
-      if (b.p.y - b.R < 0.2) {
+      const gy = this.groundY ? this.groundY(b.p.x, b.p.z) : 0;
+      if (b.p.y - b.R < gy + 0.2) {
         const pts = [];
         for (let i = 0; i < nv; i++) {
           _v.set(hv[i * 3], hv[i * 3 + 1], hv[i * 3 + 2]).applyQuaternion(b.q).add(b.p);
-          if (_v.y < 0) pts.push(_v.clone());
+          if (_v.y < gy) pts.push(_v.clone());
         }
         if (pts.length) {
           pts.sort((x, y) => x.y - y.y);
-          const maxPen = -pts[0].y;
+          const maxPen = gy - pts[0].y;
           let sp = 0;
           for (let i = 0; i < Math.min(4, pts.length); i++) sp = Math.max(sp, this._contactStatic(b, pts[i], UP, 0.18, 0.75));
           b.p.y += Math.max(0, maxPen - 0.005) * 0.8;

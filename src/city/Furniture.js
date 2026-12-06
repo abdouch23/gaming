@@ -12,7 +12,7 @@ const LEAF = [0.2, 0.42, 0.16];
 
 export function buildFurniture(layout) {
   const F = layout.furniture, G = new GeoBuilder(1 << 14), M = new THREE.Matrix4(), R = new THREE.Matrix4();
-  const at = (x, y, z, ry = 0) => { M.makeTranslation(x, y, z); if (ry) M.multiply(R.makeRotationY(ry)); G.setTransform(M); };
+  const at = (x, y, z, ry = 0) => { G.baseConst = y; M.makeTranslation(x, y, z); if (ry) M.multiply(R.makeRotationY(ry)); G.setTransform(M); };
   const bloomCluster = (cx, cy, cz, rad, v, n = 5) => {
     G.set(L.GRASS, LEAF);
     G.blob(cx, cy, cz, rad);
@@ -61,7 +61,7 @@ export function buildFurniture(layout) {
   }
   for (const b of F.baskets) {
     // hung on the lamp arm: offset along the outward direction
-    at(b.x, 5.2, b.z, b.ry);
+    at(b.x, (b.y ?? 0.15) + 5.05, b.z, b.ry);
     G.set(L.METAL, [0.1, 0.1, 0.1]); G.box(0, 0, 0.18, 0.04, 0.04, 0.36);
     G.set(L.CLAY, POT[b.v % POT.length]); G.cylinder(0, -0.2, 0.42, 0.16, 0.16, 8);
     bloomCluster(0, -0.04, 0.42, 0.2, b.v, 5);

@@ -61,6 +61,9 @@ const PARAM_UI = [
   ['trees', 'كثافة الأشجار', 0, 2.5, 0.05],
   ['cars', 'كثافة السيارات', 0, 2.5, 0.05],
   ['lampSpacing', 'تباعد أعمدة الإنارة', 14, 60, 1],
+  ['terrain', 'ارتفاع التضاريس', 0, 1.6, 0.05],
+  ['river', 'نهر وجسور (0/1)', 0, 1, 1],
+  ['highway', 'طريق سريع علوي (0/1)', 0, 1, 1],
 ];
 const params = structuredClone(DEFAULT_PARAMS);
 
@@ -108,6 +111,7 @@ function buildCity() {
   city.trees.uniforms.uWind.value = +$('wind').value;
   lighting.level.add(city.group); scene.add(city.far);
   demolition = new Demolition(lighting.level, city, mats, effects, lighting);
+  demolition.world.groundY = (x, z) => layout.groundY(x, z);
   lighting.setBounds(city.bounds);
   lighting.lumina.setCity(layout);
   lighting.rebuild();
@@ -447,4 +451,5 @@ function frame() {
 })();
 
 // debug / automation handle
-window.__city = { runExport, renderer, fps, toggleWalk, keys, get city() { return city; }, get demolition() { return demolition; }, lighting, camera, controls, lib, mats, params, setTool, select, buildCity, syncParamUI, pick: (r) => pick(r) };
+import { terrain as __terrain } from './city/Terrain.js';
+window.__city = { terrain: __terrain, runExport, renderer, fps, toggleWalk, keys, get city() { return city; }, get demolition() { return demolition; }, lighting, camera, controls, lib, mats, params, setTool, select, buildCity, syncParamUI, pick: (r) => pick(r) };

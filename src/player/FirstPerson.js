@@ -4,6 +4,8 @@
 import * as THREE from 'three';
 import * as G2 from '../core/geom2d.js';
 import { CURB_H } from '../city/CityLayout.js';
+import { terrain, planeY } from '../city/Terrain.js';
+import { highwayNearest } from '../city/Deck.js';
 
 const EYE = 1.65, CROUCH_EYE = 1.0, HEIGHT = 1.8, R = 0.32, STEP = 0.55;
 const SPEED = { walk: 4.5, sprint: 8.5, crouch: 2.0 };
@@ -36,11 +38,11 @@ export class FirstPerson {
       return { b, x0, z0, x1, z1 };
     });
     const C = [];
-    for (const t of city.layout.trees) C.push({ x: t.x, z: t.z, r: 0.28 * t.s, top: 3 });
-    for (const l of city.layout.lamps) C.push({ x: l.x, z: l.z, r: 0.2, top: 7.5 });
+    for (const t of city.layout.trees) C.push({ x: t.x, z: t.z, r: 0.28 * t.s, top: (t.y ?? 0) + 3 });
+    for (const l of city.layout.lamps) C.push({ x: l.x, z: l.z, r: 0.2, top: (l.y ?? 0) + 7.5 });
     for (const c of city.layout.parked) { // two circles along the car
       const f = [Math.sin(c.ry), Math.cos(c.ry)];
-      for (const k of [-1.2, 1.2]) C.push({ x: c.x + f[0] * k, z: c.z + f[1] * k, r: 1.0, top: 1.5 });
+      for (const k of [-1.2, 1.2]) C.push({ x: c.x + f[0] * k, z: c.z + f[1] * k, r: 1.0, top: (c.y ?? 0) + 1.5 });
     }
     this.circles = C;
     if (this.active) this.teleport(this.pos.x, this.pos.z);
@@ -93,14 +95,17 @@ export class FirstPerson {
 
   /* ---------- world queries ---------- */
   _groundAt(x, z, feet) {
-    let h = 0;
+    const lay = this.city.layout;
+    let h = terrain.on ? ((terrain.river && terrain.riverDist(x, z) < terrain.river.W + terrain.river.bank && !lay.roadAt(x, z)) ? terrain.ground(x, z) : terrain.base(x, z)) : 0;
     for (const k of this.blocks) {
       if (x < k.x0 || x > k.x1 || z < k.z0 || z > k.z1) continue;
       if (!G2.pointInPoly([x, z], k.b.curb)) continue;
-      h = CURB_H;
-      if (k.b.lawn && G2.pointInPoly([x, z], k.b.lot)) h = CURB_H + 0.1;
+      const py = k.b.pad ? planeY(k.b.pad, x, z) : 0;
+      h = py + CURB_H;
+      if (k.b.lawn && G2.pointInPoly([x, z], k.b.lot)) h = py + CURB_H + 0.1;
       break;
     }
+    if (lay.highway) { const n = highwayNearest(lay.highway, x, z); if (n.d < lay.highway.w / 2 && n.y <= feet + STEP && n.y > h) h = n.y; }
     if (this.demo) for (const b of this.demo.world.bodies) { // rubble surfaces
       const dx = x - b.p.x, dz = z - b.p.z, rr = b.r * 0.92, d2 = dx * dx + dz * dz;
       if (d2 >= rr * rr) continue;
@@ -120,7 +125,8 @@ export class FirstPerson {
         const c = Math.cos(b.angle), s = Math.sin(b.angle), dx = p.x - b.cx, dz = p.z - b.cz;
         let lx = dx * c - dz * s, lz = dx * s + dz * c, hit = false;
         for (const t of b.tiers) {
-          if (feet >= t.y1 - 0.01 || head <= t.y0) continue;
+          const by = b.baseY || 0;
+          if (feet - by >= t.y1 - 0.01 || head - by <= t.y0) continue;
           const hx = t.w / 2, hz = t.d / 2;
           let qx = lx - t.ox, qz = lz - t.oz;
           const cx = Math.max(-hx, Math.min(hx, qx)), cz = Math.max(-hz, Math.min(hz, qz));

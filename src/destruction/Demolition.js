@@ -145,9 +145,9 @@ export class Demolition {
   /** controlled demolition: timed charges cut the ground floor, the structure folds inward */
   implode(b) {
     if (b.demolished) return;
-    const c = b.box.getCenter(new THREE.Vector3()); c.y = b.gh * 0.5;
+    const c = b.box.getCenter(new THREE.Vector3()); c.y = (b.baseY || 0) + b.gh * 0.5;
     const db = this._fracture(b, c, Math.max(b.w, b.d) * 0.5);
-    const base = db.cells.filter((x) => x.aabb.min.y < b.gh * 0.9).sort((x, y) => x.body.p.x - y.body.p.x + (x.body.p.z - y.body.p.z) * 0.3);
+    const base = db.cells.filter((x) => x.aabb.min.y < (b.baseY || 0) + b.gh * 0.9).sort((x, y) => x.body.p.x - y.body.p.x + (x.body.p.z - y.body.p.z) * 0.3);
     const center = b.box.getCenter(new THREE.Vector3());
     const T = 1.4;
     base.forEach((rec, i) => {

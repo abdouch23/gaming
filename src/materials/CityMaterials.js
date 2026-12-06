@@ -51,9 +51,9 @@ float facadeWindow(vec2 f, vec4 F, out vec2 cuv, out vec2 cid, out vec2 ws, out 
 `;
 
 const VERT_DECL = /* glsl */`
-attribute float aLayer; attribute vec3 aTint; attribute vec4 aFacade; attribute float aSeed;
+attribute float aLayer; attribute vec3 aTint; attribute vec4 aFacade; attribute float aSeed; attribute float aBase;
 flat varying float cLayer; flat varying vec4 cFacade; flat varying float cSeed;
-varying vec2 cUv; varying vec3 cTint; varying vec3 cWP; varying vec3 cWN;
+varying vec2 cUv; varying vec3 cTint; varying vec3 cWP; varying vec3 cWN; varying float cBase;
 `;
 const VERT_BODY = /* glsl */`
 { vec4 wp=vec4(transformed,1.); vec3 wn=objectNormal;
@@ -61,7 +61,7 @@ const VERT_BODY = /* glsl */`
   wp=instanceMatrix*wp; wn=mat3(instanceMatrix)*wn;
   #endif
   wp=modelMatrix*wp; cWP=wp.xyz; cWN=normalize(mat3(modelMatrix)*wn);
-  cUv=uv; cLayer=aLayer; cTint=aTint; cFacade=aFacade; cSeed=aSeed; }
+  cUv=uv; cLayer=aLayer; cTint=aTint; cFacade=aFacade; cSeed=aSeed; cBase=aBase; }
 `;
 const FRAG_DECL = /* glsl */`
 precision highp sampler2DArray;
@@ -69,7 +69,7 @@ uniform sampler2DArray uAlb, uNrm; uniform sampler2D uGrime;
 uniform float uTile[32], uMetal[32], uAnti[32];
 uniform float uTaaFrame, uWeather, uDay, uNormalStr, uNight, uWet, uDetail, uPom[32], uPomOn, uLodDist, uLodBand;
 flat varying float cLayer; flat varying vec4 cFacade; flat varying float cSeed;
-varying vec2 cUv; varying vec3 cTint; varying vec3 cWP; varying vec3 cWN;
+varying vec2 cUv; varying vec3 cTint; varying vec3 cWP; varying vec3 cWN; varying float cBase;
 ` + COMMON_GLSL;
 
 const FRAG_SURFACE = /* glsl */`
@@ -134,18 +134,19 @@ float wRough, wMetal, wAO; vec3 wN, wEmis = vec3(0.);
   vec2 nxy = Nn.rg * 2. - 1.; wN = vec3(nxy * uNormalStr, sqrt(max(1. - dot(nxy, nxy), 0.)));
 
   // ---- weathering masks (world projected): rain streaks, ground splash, roof grime, cavity dirt, moss
-  vec2 fuv = vec2(cUv.x, cWP.y);
+  float hL = cWP.y - cBase;
+  vec2 fuv = vec2(cUv.x, hL);
   vec4 gS = texture2D(uGrime, vec2(fuv.x / 4.3, fuv.y / 17.));
   vec4 gB = texture2D(uGrime, (vert > .5 ? fuv : cWP.xz) / 7.3);
-  float streak = gS.r * vert * smoothstep(1., 8., cWP.y);
-  float splash = (1. - smoothstep(.2, 2.6, cWP.y)) * vert * (.45 + .55 * gB.g);
-  float roofDirt = (1. - vert) * smoothstep(.45, .8, gB.g) * .7 * step(1., cWP.y);
+  float streak = gS.r * vert * smoothstep(1., 8., hL);
+  float splash = (1. - smoothstep(.2, 2.6, hL)) * vert * (.45 + .55 * gB.g);
+  float roofDirt = (1. - vert) * smoothstep(.45, .8, gB.g) * .7 * step(1., hL);
   float cav = (1. - wAO) * 1.3;
   float dirt = clamp((streak * .85 + splash + roofDirt + cav * (Li == 9 ? .12 : .45)) * uWeather, 0., 1.); // 9 = asphalt
   dirt = clamp(dirt * (1.2 - hgt * .45), 0., 1.); // settles into low areas first
   alb = mix(alb, alb * vec3(.66, .6, .52), dirt * .7);
   wRough = clamp(wRough + dirt * .08 - streak * uWeather * .12, .04, 1.);
-  float moss = (1. - smoothstep(0., 1.4, cWP.y)) * vert * smoothstep(.55, .78, gB.b) * uWeather * step(Lf, 2.5);
+  float moss = (1. - smoothstep(0., 1.4, hL)) * vert * smoothstep(.55, .78, gB.b) * uWeather * step(Lf, 2.5);
   alb = mix(alb, vec3(.12, .16, .07), moss * .6);
   float puddleBias = 0.;
 
@@ -206,7 +207,7 @@ float wRough, wMetal, wAO; vec3 wN, wEmis = vec3(0.);
     alb *= mix(1., .58, wetH);
     wRough = mix(wRough, wRough * .35, wetH);
     float pm = gB.g * .55 + (1. - hgt) * .3 + puddleBias + texture2D(uGrime, cWP.xz / 31.).g * .3;
-    float puddle = smoothstep(.9 - uWet * .42, .94 - uWet * .42, pm) * hor * step(cWP.y, .5);
+    float puddle = smoothstep(.9 - uWet * .42, .94 - uWet * .42, pm) * hor * step(hL, .5);
     alb *= mix(1., .35, puddle); wRough = mix(wRough, .02, puddle); wN = normalize(mix(wN, vec3(0., 0., 1.), puddle)); wAO = mix(wAO, 1., puddle);
     float wetV = uWet * vert * (.35 + .65 * gS.r); alb *= mix(1., .75, wetV); wRough = mix(wRough, wRough * .6, wetV);
   }

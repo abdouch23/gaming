@@ -174,13 +174,14 @@ export function makeBuilding(o) {
   };
   b.doorBay = (o.style === 'brick' ? nbFront - 1 : Math.floor(nbFront / 2));
   b.shops = planShops(b, nbFront, mulberry32(o.seed ^ 0x77aa55));
-  b.matrix = new THREE.Matrix4().makeRotationY(b.angle).setPosition(o.cx, 0, o.cz);
+  b.baseY = o.y || 0; b.skirt = o.skirt || 0;
+  b.matrix = new THREE.Matrix4().makeRotationY(b.angle).setPosition(o.cx, b.baseY, o.cz);
   b.inverse = b.matrix.clone().invert();
   const box = new THREE.Box3();
   for (const t of tiers) for (const sx of [-1, 1]) for (const sz of [-1, 1]) box.expandByPoint(new THREE.Vector3(t.ox + sx * t.w / 2, t.y1, t.oz + sz * t.d / 2).applyMatrix4(b.matrix));
-  box.min.y = 0; box.max.y = H + roofH;
+  box.min.y = b.baseY - b.skirt; box.max.y = b.baseY + H + roofH;
   b.box = box;
-  b.top = H + roofH + (b.antenna ? 30 : 0);
+  b.top = b.baseY + H + roofH + (b.antenna ? 30 : 0);
   return b;
 }
 
@@ -254,7 +255,7 @@ export function buildingVolumes(b) {
 // them. It is inset behind the window recesses so sunlit glass and reveals never fall inside it.
 export const SHADOW_INSET = 0.4;
 export function buildShadowProxy(b, G) {
-  G.setTransform(b.matrix);
+  G.setTransform(b.matrix); addSkirt(b, G);
   const k = SHADOW_INSET, last = b.tiers.length - 1;
   const tiers = b.tiers.map((t, i) => ({ ...t, w: Math.max(1, t.w - 2 * k), d: Math.max(1, t.d - 2 * k), y1: i === last && b.roofType !== 'flat' ? t.y1 : t.y1 - k }));
   for (const t of tiers) G.box(t.ox, (t.y0 + t.y1) / 2, t.oz, t.w, t.y1 - t.y0, t.d, ['ny']);
@@ -263,8 +264,16 @@ export function buildShadowProxy(b, G) {
 }
 
 /* ---------- LOD1: boxes + shader windows ---------- */
+function addSkirt(b, G) {
+  G.baseConst = b.baseY;
+  if (!(b.skirt > 0)) return;
+  const t = b.tiers[0];
+  G.set(L.PRECAST, [0.72, 0.7, 0.68], NOFAC, 0);
+  G.box(t.ox, -b.skirt / 2 + 0.02, t.oz, t.w, b.skirt + 0.04, t.d, ['py', 'ny']);
+}
+
 export function buildSimple(b, G) {
-  G.setTransform(b.matrix);
+  G.setTransform(b.matrix); addSkirt(b, G);
   b.tiers.forEach((t, ti) => {
     for (const F of sideFrames(t)) {
       const { us } = bayGrid(F.len, b.bay), fac = facadeOf(b, F.side, ti), seed = b.seedF + F.side * 0.37;
@@ -290,7 +299,7 @@ function addRoofShape(b, G) {
 
 /* ---------- LOD0: detailed facades ---------- */
 export function buildDetailed(b, G, Gg) {
-  G.setTransform(b.matrix); Gg.setTransform(b.matrix);
+  G.setTransform(b.matrix); Gg.setTransform(b.matrix); Gg.baseConst = b.baseY; addSkirt(b, G);
   const r = mulberry32(b.seed ^ 0x5bd1e995);
   b.tiers.forEach((t, ti) => {
     for (const F of sideFrames(t)) detailedSide(b, G, Gg, t, ti, F, r);

@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { GeoBuilder } from './GeoBuilder.js';
 import { buildSimple, buildDetailed, buildShadowProxy, makeBuilding } from './BuildingGenerator.js';
-import { buildGround, buildFarGround, StreetProps } from './Streets.js';
+import { buildGround, buildFarGround, buildWater, StreetProps } from './Streets.js';
 import { buildFurniture } from './Furniture.js';
 import { Trees } from './Trees.js';
 
@@ -24,7 +24,12 @@ export class City {
     ground.receiveShadow = true; this.group.add(ground);
     const furn = new THREE.Mesh(buildFurniture(layout), materials.world);
     furn.castShadow = true; furn.receiveShadow = true; furn.userData.noAO = true; this.group.add(furn);
-    this.far = new THREE.Mesh(buildFarGround(), materials.world); this.far.receiveShadow = true; // outside the AO level
+    this.far = new THREE.Mesh(buildFarGround(layout), materials.world); this.far.receiveShadow = true; // outside the AO level
+    const wg = buildWater();
+    if (wg) {
+      this.waterMat = new THREE.MeshStandardMaterial({ color: 0x2f6f82, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.86 });
+      this.water = new THREE.Mesh(wg, this.waterMat); this.water.receiveShadow = true; this.water.renderOrder = 1; this.far.add(this.water);
+    }
     this.props = new StreetProps(layout, lighting); this.group.add(this.props.group);
     this.props.group.traverse((o) => (o.userData.noAO = true)); // moving / thin props stay out of the height field
     lighting.patch(this.props.group);
@@ -199,6 +204,6 @@ export class City {
   dispose() {
     this.group.traverse((o) => { if (o.geometry && !o.parent?.name?.includes('trees')) o.geometry.dispose(); });
     this.trees.dispose();
-    this.far.geometry.dispose();
+    this.far.geometry.dispose(); if (this.water) { this.water.geometry.dispose(); this.waterMat.dispose(); }
   }
 }
