@@ -6,7 +6,7 @@ import { mulberry32 } from '../core/rng.js';
 const CURB_H = 0.15;
 
 export function generateFurniture(buildings, trees, lamps, params) {
-  const F = { chairs: [], tables: [], parasols: [], pots: [], troughs: [], benches: [], bins: [], baskets: [] };
+  const F = { chairs: [], tables: [], parasols: [], pots: [], troughs: [], benches: [], bins: [], baskets: [], bollards: [], signs: [] };
   const dens = params.furniture ?? 1;
   if (dens <= 0) return F;
   const rr = mulberry32((params.seed | 0) * 31 + 7);
@@ -65,5 +65,29 @@ export function generateFurniture(buildings, trees, lamps, params) {
       if (free(x, z, 0.9)) F.bins.push({ x, z, y: CURB_H, ry: l.ry });
     }
   });
+  // bollards along the kerb of shopping blocks, chalkboard A-frames beside cafes
+  const shopBlocks = new Set(buildings.filter((b) => b.shops && b.shops.length).map((b) => b.block).filter(Boolean));
+  for (const bl of shopBlocks) {
+    const pts = bl.inner;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], c = pts[(i + 1) % pts.length], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+      for (let t = 2.5; t < len - 1; t += 4.2) {
+        const px = a[0] + ((c[0] - a[0]) * t) / len, pz = a[1] + ((c[1] - a[1]) * t) / len;
+        const dx = bl.cx - px, dz = bl.cz - pz, dl = Math.hypot(dx, dz) || 1;
+        const x = px + (dx / dl) * 0.45, z = pz + (dz / dl) * 0.45;
+        if (rr() < 0.85 * dens && free(x, z, 0.7)) F.bollards.push({ x, z, y: CURB_H });
+      }
+    }
+  }
+  for (const b of buildings) {
+    if (!b.shops) continue;
+    const c = Math.cos(b.angle), s = Math.sin(b.angle), nb = Math.max(1, Math.round(b.w / b.bay)), be = b.w / nb;
+    for (const U of b.shops) {
+      if (!U.seats || rr() > 0.6 * dens) continue;
+      const u = U.k1 * be - 0.9 - b.w / 2, lz = b.d / 2 + 0.75;
+      const x = b.cx + u * c + lz * s, z = b.cz - u * s + lz * c;
+      if (free(x, z, 0.6)) F.signs.push({ x, z, y: CURB_H, ry: b.angle });
+    }
+  }
   return F;
 }

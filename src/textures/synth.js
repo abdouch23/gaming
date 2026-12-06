@@ -362,7 +362,7 @@ function recipe(layer, seed, M) {
         const stone = clamp01(1 - W[0] / expose), sand = clamp01(1 - W2[0] / 0.45);
         const n = fbm(u, v, 96, 96, 2, S + 2);
         let h = 0.0022 * Math.sqrt(stone) + 0.0006 * sand + 0.0003 * n;
-        const tone = W[2] > 0.93 ? 0.62 : W[2] > 0.7 ? 0.36 : 0.26 + 0.08 * W[2];
+        const tone = W[2] > 0.93 ? 0.42 : W[2] > 0.7 ? 0.29 : 0.26 + 0.08 * W[2];
         let g = stone > 0 ? mix(0.07, tone, Math.sqrt(stone)) : mix(0.06, 0.13, sand) + 0.02 * n;
         let ro = stone > 0 ? 0.62 : 0.86;
         // repair patches (axis-aligned rectangles of newer, darker asphalt)

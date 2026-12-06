@@ -259,6 +259,7 @@ export function generateLayout(params = {}) {
         b.block = block; block.buildings.push(b); buildings.push(b);
       });
     }
+    if (block.buildings.some((q) => q.shops && q.shops.length)) block.lawn = false; // paved frontage so cafe seating sits on the pavement
     // courtyard / garden trees
     if (block.lawn && p.trees > 0) {
       const A = G2.area(lot), want = Math.round((A / 380) * p.trees * (district === 'suburb' ? 1.4 : 0.8));

@@ -74,6 +74,20 @@ export function buildFurniture(layout) {
     for (let i = 0; i < 3; i++) G.box(0, 0.46, -0.15 + i * 0.15, 1.7, 0.04, 0.1);
     for (let i = 0; i < 3; i++) G.box(0, 0.62 + i * 0.12, -0.24, 1.7, 0.08, 0.03);
   }
+  for (const b of F.bollards) {
+    at(b.x, b.y, b.z);
+    G.set(L.METAL, [0.1, 0.1, 0.11]); G.cylinder(0, 0, 0, 0.07, 0.8, 8);
+    G.set(L.METAL, [0.7, 0.62, 0.3]); G.cylinder(0, 0.8, 0, 0.075, 0.04, 8);
+  }
+  for (const s of F.signs) {
+    at(s.x, s.y, s.z, s.ry);
+    G.set(L.WOOD, [0.12, 0.12, 0.12]);
+    for (const k of [-1, 1]) {
+      const a = k * 0.2, z = 0.05 * k;
+      G.box(0, 0.45, z + a * 0.1, 0.55, 0.9, 0.03, ['px', 'nx']);
+    }
+    G.set(L.PLASTER, [0.93, 0.93, 0.9]); G.box(0, 0.62, 0.075, 0.4, 0.04, 0.01); G.box(0, 0.52, 0.075, 0.3, 0.025, 0.01); G.box(0, 0.44, 0.075, 0.34, 0.025, 0.01);
+  }
   for (const b of F.bins) {
     at(b.x, b.y, b.z, b.ry);
     G.set(L.METAL, [0.16, 0.28, 0.2]); G.cylinder(0, 0, 0, 0.22, 0.85, 10);
