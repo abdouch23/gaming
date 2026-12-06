@@ -97,6 +97,8 @@ export class FirstPerson {
   _groundAt(x, z, feet) {
     const lay = this.city.layout;
     let h = terrain.on ? ((terrain.river && terrain.riverDist(x, z) < terrain.river.W + terrain.river.bank && !lay.roadAt(x, z)) ? terrain.ground(x, z) : terrain.base(x, z)) : 0;
+    // wade instead of walking along the river bed
+    if (terrain.river) { const w = terrain.waterAt(x, z) - 1.1; if (h < w) h = w; }
     for (const k of this.blocks) {
       if (x < k.x0 || x > k.x1 || z < k.z0 || z > k.z1) continue;
       if (!G2.pointInPoly([x, z], k.b.curb)) continue;

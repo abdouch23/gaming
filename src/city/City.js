@@ -27,7 +27,7 @@ export class City {
     this.far = new THREE.Mesh(buildFarGround(layout), materials.world); this.far.receiveShadow = true; // outside the AO level
     const wg = buildWater();
     if (wg) {
-      this.waterMat = new THREE.MeshStandardMaterial({ color: 0x2f6f82, roughness: 0.06, metalness: 0.15, transparent: true, opacity: 0.86 });
+      this.waterMat = new THREE.MeshStandardMaterial({ color: 0x1c4a57, roughness: 0.32, metalness: 0, envMapIntensity: 0.3, transparent: true, opacity: 0.9, depthWrite: false });
       this.water = new THREE.Mesh(wg, this.waterMat); this.water.receiveShadow = true; this.water.renderOrder = 1; this.far.add(this.water);
     }
     this.props = new StreetProps(layout, lighting); this.group.add(this.props.group);

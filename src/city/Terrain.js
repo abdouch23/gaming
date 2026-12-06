@@ -46,6 +46,7 @@ export const terrain = {
     return [R.dir[0] * t + R.perp[0] * s, R.dir[1] * t + R.perp[1] * s];
   },
   waterY(t) { const [x, z] = this.riverPoint(t); return this.base(x, z) - this.river.D * 0.38 * this.fade(x, z); },
+  waterAt(x, z) { return this.base(x, z) - this.river.D * 0.38 * this.fade(x, z); },
   /** true when the point is inside the valley corridor (no blocks are built there) */
   inValley(x, z, margin = 10) { const R = this.river; return !!R && this.riverDist(x, z) < R.W + margin; },
 };
