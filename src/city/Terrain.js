@@ -67,8 +67,8 @@ export function setupTerrain({ seed = 0, radius = 300, amount = 1, river = 1 } =
   if (river > 0 && radius >= 120) {
     const th = r() * Math.PI, dir = [Math.cos(th), Math.sin(th)];
     T.river = {
-      dir, perp: [-dir[1], dir[0]], d0: (r() - 0.5) * 0.7 * radius, A: Math.min(70, Math.max(25, radius * 0.1)),
-      lam: 420 + r() * 300, ph: r() * Math.PI * 2, W: 20 + r() * 8, D: 7, bank: 45,
+      dir, perp: [-dir[1], dir[0]], d0: (r() - 0.5) * 0.7 * radius, A: Math.min(28, Math.max(10, radius * 0.045)),
+      lam: Math.max(900, radius * 2.4) + r() * 400, ph: r() * Math.PI * 2, W: 13 + r() * 5, D: 6, bank: 38,
     };
   }
   return T;
