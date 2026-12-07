@@ -48,6 +48,39 @@ export function inset(P, d) {
   return out;
 }
 
+/**
+ * Inward offset that stays a simple polygon. The per-vertex mitre of `inset` turns an edge inside out whenever
+ * the offset exceeds what the edge can absorb (short curve segments next to a corner, fillet arcs, narrow faces);
+ * here such collapsed edges are dropped and their neighbours re-joined, until every remaining edge keeps its
+ * direction. Returns [] when nothing is left. The vertex count may differ from the input.
+ */
+export function insetClean(P, d) {
+  const n = P.length, D = (i) => (Array.isArray(d) ? d[i] : d);
+  let E = [];
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n]; if (dist(a, b) < 1e-6) continue;
+    const t = norm(sub(b, a)), nr = mul(inward(t), D(i));
+    E.push({ t, o: add(a, nr), e: add(b, nr) });
+  }
+  const join = (a, b) => { // start vertex of edge b: where the offset lines of a and b meet
+    const c = cross(a.t, b.t);
+    if (Math.abs(c) < 1e-6) return dot(a.t, b.t) > 0 ? mul(add(a.e, b.o), 0.5) : null;
+    return add(a.o, mul(a.t, cross(sub(b.o, a.o), b.t) / c));
+  };
+  for (;;) {
+    const m = E.length; if (m < 3) return [];
+    const V = []; for (let i = 0; i < m; i++) { const q = join(E[(i - 1 + m) % m], E[i]); if (!q) return []; V.push(q); }
+    let worst = -1e-7, k = -1;
+    for (let i = 0; i < m; i++) { const s = dot(sub(V[(i + 1) % m], V[i]), E[i].t); if (s < worst) { worst = s; k = i; } }
+    if (k < 0) {
+      const out = []; for (const q of V) if (!out.length || dist(out[out.length - 1], q) > 1e-4) out.push(q);
+      if (out.length > 1 && dist(out[0], out[out.length - 1]) <= 1e-4) out.pop();
+      return out.length >= 3 && area(out) > 0 && out.every((q) => Number.isFinite(q[0]) && Number.isFinite(q[1])) ? out : [];
+    }
+    E.splice(k, 1);
+  }
+}
+
 /** fillet convex corners with radius r (concave corners kept) */
 export function roundCorners(P, r, seg = 5) {
   const n = P.length, out = [];

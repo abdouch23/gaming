@@ -138,7 +138,7 @@ function commit(L, out, cd, ramps, refs) {
   for (const b of L.blocks) {
     if (!b.curb.some((q) => G2.dist(q, N) < RB_OUT + 0.01)) continue;
     b.curb = cutCircle(b.curb, N, RB_OUT);
-    b.inner = G2.inset(b.curb, 0.3); b.lot = G2.inset(b.curb, L.p.sidewalk);
+    b.inner = G2.inset(b.curb, 0.3); b.lot = G2.insetClean(b.curb, L.p.sidewalk);
     b.paths = b.paths.filter((pa) => (pa.ring ? G2.dist(pa.c, N) > RB_OUT + pa.r + 4 : G2.dist(pa.a, N) > RB_OUT + 4 && G2.dist(pa.b, N) > RB_OUT + 4));
   }
   // clear the interchange footprint

@@ -119,8 +119,21 @@ export function generateHighway(radius, seed, o = {}) {
   if (o.through) { const t = o.through[0] * dir[0] + o.through[1] * dir[1], lat = o.through[0] * perp[0] + o.through[1] * perp[1]; off = lat - B * Math.sin((TWO * t) / lam + ph); }
   const P = [];
   for (let t = -Lh; t <= Lh + 1e-6; t += step) { const lat = off + B * Math.sin((TWO * t) / lam + ph); P.push([dir[0] * t + perp[0] * lat, dir[1] * t + perp[1] * lat, t]); }
-  const raw = P.map(([x, z, t]) => terrain.base(x, z) + H0 * sstep(0, 1, Math.min(t + Lh, Lh - t) / 220));
-  const ys = smoothArr(raw);
+  const taper = (t) => sstep(0, 1, Math.min(t + Lh, Lh - t) / 220);
+  const raw = P.map(([x, z, t]) => terrain.base(x, z) + H0 * taper(t));
+  // Smoothing alone lets the deck sink into a hill (the average of a dome is lower than its top), which leaves
+  // streets with no headroom or the highway lying on the ground across them. The profile therefore has a hard
+  // floor: the highest terrain under the full deck width plus the rise, then a grade limit that only ever raises.
+  const need = P.map(([x, z, t], i) => {
+    const q = P[Math.max(0, i - 1)], n = P[Math.min(P.length - 1, i + 1)], l = Math.hypot(n[0] - q[0], n[1] - q[1]) || 1, tx = (n[0] - q[0]) / l, tz = (n[1] - q[1]) / l;
+    let g = -Infinity;
+    for (const a of [-step / 2, 0, step / 2]) for (const b of [-HW_W / 2 - 2, 0, HW_W / 2 + 2]) g = Math.max(g, terrain.base(x + tx * a - tz * b, z + tz * a + tx * b));
+    return g + H0 * taper(t);
+  });
+  const ys = smoothArr(raw).map((v, i) => Math.max(v, need[i])), MAXG = 0.07 * step;
+  for (let i = 1; i < ys.length; i++) ys[i] = Math.max(ys[i], ys[i - 1] - MAXG);
+  for (let i = ys.length - 2; i >= 0; i--) ys[i] = Math.max(ys[i], ys[i + 1] - MAXG);
+  smoothArr(ys, 2, 2).forEach((v, i) => { ys[i] = Math.max(ys[i], v); }); // round the valleys of the envelope, never lower it
   let s = 0;
   const S = P.map((p, i) => {
     const q = P[Math.max(0, i - 1)], n = P[Math.min(P.length - 1, i + 1)];

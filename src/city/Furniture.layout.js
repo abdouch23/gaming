@@ -5,7 +5,8 @@ import { mulberry32 } from '../core/rng.js';
 
 const CURB_H = 0.15;
 
-export function generateFurniture(buildings, trees, lamps, params, gy = () => CURB_H) {
+// `clear(x, z)` (optional): the layout's occupancy test; anything it rejects (carriageway, inside a building) is dropped
+export function generateFurniture(buildings, trees, lamps, params, gy = () => CURB_H, clear = null) {
   const F = { chairs: [], tables: [], parasols: [], pots: [], troughs: [], benches: [], bins: [], baskets: [], bollards: [], signs: [] };
   const dens = params.furniture ?? 1;
   if (dens <= 0) return F;
@@ -89,5 +90,6 @@ export function generateFurniture(buildings, trees, lamps, params, gy = () => CU
       if (free(x, z, 0.6)) F.signs.push({ x, z, y: gy(x, z), ry: b.angle });
     }
   }
+  if (clear) for (const k in F) F[k] = F[k].filter((t) => clear(t.x, t.z));
   return F;
 }
