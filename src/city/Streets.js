@@ -9,6 +9,7 @@ import { CURB_H } from './CityLayout.js';
 import { mulberry32 } from '../core/rng.js';
 import { terrain, sstep } from './Terrain.js';
 import { addDeckStructure, addHighway } from './Deck.js';
+import { addInterchanges, interchangePaths } from './Interchange.js';
 import * as G2 from '../core/geom2d.js';
 
 const NOFAC = [0, 0, 0, 0];
@@ -23,6 +24,13 @@ export function buildGround(layout) {
 
   // road strips: u = across (m, + = right of travel direction), v = along (m from the strip start)
   for (const ch of layout.chains) {
+    if (ch.stub) { // street cut by an interchange ramp: paved plaza instead of asphalt
+      const P = [], Q = [], st = ch.stub, n = Math.max(1, Math.ceil((st[1] - st[0]) / 3));
+      for (let k = 0; k <= n; k++) { const s = st[0] + ((st[1] - st[0]) * k) / n, q = ch.pl.at(s), nr = G2.inward(ch.pl.tangent(Math.min(s, ch.pl.length - 1e-3))); P.push(G2.add(q, G2.mul(nr, ch.w / 2 + 0.05))); Q.push(G2.sub(q, G2.mul(nr, ch.w / 2 + 0.05))); }
+      const poly = P.concat(Q.reverse()); G.set(L.PAVERS, [0.95, 0.95, 0.95], NOFAC);
+      if (T.on) G.capField(G2.area(poly) < 0 ? poly.reverse() : poly, (x, z) => by(x, z) + 0.02, 2.5, world); else G.capXZ(poly, 0.02, world);
+    }
+    if (ch.removed) continue;
     const len = ch.s1 - ch.s0; if (len < 1) continue;
     const pl = ch.pl, hw = ch.w / 2;
     let pts = [{ p: pl.at(ch.s0), s: ch.s0 }, ...pl.between(ch.s0, ch.s1).map((v) => ({ p: v.p, s: v.s })), { p: pl.at(ch.s1), s: ch.s1 }];
@@ -63,11 +71,25 @@ export function buildGround(layout) {
   const cap = (poly, Y) => (T.on ? G.capField(poly, Y, 2.5, world) : G.capXZ(poly, Y, world));
   const walls = (poly, y0, y1) => (T.on ? G.wallsField(poly, y0, y1, 2.5) : G.wallsXZ(poly, y0, y1));
   for (const it of layout.intersections) if (it.poly.length >= 3) cap(it.poly, by);
+  if (T.river) { // intersections over the valley: edges that are not road mouths get a fascia + barrier, plus a pier
+    for (const it of layout.intersections) {
+      const P = it.poly, n = P.length; if (n < 3) continue;
+      const cx = P.reduce((s, q) => s + q[0], 0) / n, cz = P.reduce((s, q) => s + q[1], 0) / n;
+      if (by(cx, cz) - T.ground(cx, cz) < 0.3) continue;
+      for (let i = 0; i < n; i++) {
+        const a = P[i], b = P[(i + 1) % n], m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], d = G2.norm(G2.sub(m, [cx, cz]));
+        if (layout.roadAt(m[0] + d[0] * 1.5, m[1] + d[1] * 1.5)) continue;
+        addEdgeBarrier(G, L, densifyLine(a, b, 3), [cx, cz]);
+      }
+      const clear = by(cx, cz) - T.ground(cx, cz);
+      if (clear > 2.5) { G.set(L.PRECAST, [0.72, 0.72, 0.7], NOFAC); const g = T.ground(cx, cz) - 0.8, t = by(cx, cz) - 1.0; G.box(cx, (g + t) / 2, cz, 4.5, t - g, 4.5); }
+    }
+  }
 
   for (const b of layout.blocks) {
-    const py = by;
+    const lf = layout.curbLift || (() => 1), top = (x, z, off) => by(x, z) + off * lf(x, z); // lowered at ramp mouths
     G.set(L.CURB, [1, 1, 1], NOFAC);
-    walls(b.curb, (x, z) => by(x, z) - 0.08, (x, z) => py(x, z) + h);
+    walls(b.curb, (x, z) => by(x, z) - 0.08, (x, z) => top(x, z, h));
     // granite curb top band (curb and inner outlines share vertex indices)
     let acc = 0;
     for (let i = 0; i < b.curb.length; i++) {
@@ -75,33 +97,60 @@ export function buildGround(layout) {
       const k = T.on ? Math.max(1, Math.ceil(len / 2.5)) : 1, lp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
       for (let j = 0; j < k; j++) {
         const A = lp(a, c, j / k), C = lp(a, c, (j + 1) / k), IA = lp(ia, ic, j / k), IC = lp(ia, ic, (j + 1) / k), s0 = acc + (len * j) / k, s1 = acc + (len * (j + 1)) / k;
-        G.quad([C[0], py(C[0], C[1]) + h, C[1]], [A[0], py(A[0], A[1]) + h, A[1]], [IA[0], py(IA[0], IA[1]) + h, IA[1]], [IC[0], py(IC[0], IC[1]) + h, IC[1]], [s1, 0, s0, 0, s0, 0.3, s1, 0.3]);
+        G.quad([C[0], top(C[0], C[1], h), C[1]], [A[0], top(A[0], A[1], h), A[1]], [IA[0], top(IA[0], IA[1], h), IA[1]], [IC[0], top(IC[0], IC[1], h), IC[1]], [s1, 0, s0, 0, s0, 0.3, s1, 0.3]);
       }
       acc += len;
     }
     G.set(b.walk ?? L.PAVERS, [1, 1, 1], NOFAC);
-    cap(b.inner, (x, z) => py(x, z) + h);
+    cap(b.inner, (x, z) => top(x, z, h));
     if (b.lawn) {
       const lh = h + 0.1;
-      G.set(L.CURB, [0.88, 0.88, 0.88], NOFAC); walls(b.lot, (x, z) => py(x, z) + h, (x, z) => py(x, z) + lh);
-      G.set(L.GRASS, [1, 1, 1], NOFAC); cap(b.lot, (x, z) => py(x, z) + lh);
+      G.set(L.CURB, [0.88, 0.88, 0.88], NOFAC); walls(b.lot, (x, z) => top(x, z, h), (x, z) => top(x, z, lh));
+      G.set(L.GRASS, [1, 1, 1], NOFAC); cap(b.lot, (x, z) => top(x, z, lh));
       for (const pa of b.paths) {
         G.set(b.plaza ? L.PAVERS : L.GRAVEL, b.plaza ? [1.05, 1.02, 0.98] : [1.15, 1.08, 0.95], NOFAC);
         if (pa.ring) {
           const ring = [], inr = [];
           for (let k = 0; k < 48; k++) { const a = (k / 48) * Math.PI * 2; ring.push([pa.c[0] + Math.cos(a) * (pa.r + 3), pa.c[1] + Math.sin(a) * (pa.r + 3)]); inr.push([pa.c[0] + Math.cos(a) * pa.r, pa.c[1] + Math.sin(a) * pa.r]); }
-          const Y = (q) => py(q[0], q[1]) + lh + 0.02;
+          const Y = (q) => top(q[0], q[1], lh + 0.02);
           for (let k = 0; k < 48; k++) { const a = ring[k], c = ring[(k + 1) % 48], ia = inr[k], ic = inr[(k + 1) % 48]; G.quad([c[0], Y(c), c[1]], [a[0], Y(a), a[1]], [ia[0], Y(ia), ia[1]], [ic[0], Y(ic), ic[1]], [c[0], -c[1], a[0], -a[1], ia[0], -ia[1], ic[0], -ic[1]]); }
           continue;
         }
         const d = G2.norm(G2.sub(pa.b, pa.a)), n = G2.mul(G2.inward(d), pa.w / 2);
         const q = [G2.add(pa.a, n), G2.sub(pa.a, n), G2.sub(pa.b, n), G2.add(pa.b, n)];
-        cap(q, (x, z) => py(x, z) + lh + 0.015);
+        cap(q, (x, z) => top(x, z, lh + 0.015));
       }
     }
   }
   if (layout.highway) addHighway(G, L, layout.highway);
+  addInterchanges(G, L, layout, cap, walls, addDeckStructure);
   return G.build();
+}
+
+function densifyLine(a, b, step) {
+  const k = Math.max(1, Math.ceil(G2.dist(a, b) / step)), o = [];
+  for (let j = 0; j <= k; j++) o.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k]);
+  return o;
+}
+/** open deck edge along pts (polyline), inside towards c: fascia down to the valley floor + 0.85 m barrier */
+function addEdgeBarrier(G, L, pts, c) {
+  const T = terrain, NOFAC = [0, 0, 0, 0];
+  G.set(L.PRECAST, [0.72, 0.72, 0.7], NOFAC);
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1], t = G2.norm(G2.sub(b, a)); let n = G2.inward(t);
+    if (G2.dot(n, G2.sub(c, a)) > 0) n = G2.mul(n, -1); // n points outward
+    const ya = T.base(a[0], a[1]), yb = T.base(b[0], b[1]), ga = T.ground(a[0], a[1]) - 0.3, gb = T.ground(b[0], b[1]) - 0.3;
+    const ia = G2.sub(a, G2.mul(n, 0.45)), ib = G2.sub(b, G2.mul(n, 0.45)), H = 0.85;
+    const face = (p, q, y0p, y0q, y1p, y1q, nn) => { // wall facing nn
+      const out = G2.dot(nn, G2.inward(G2.norm(G2.sub(q, p)))) > 0;
+      const A = [p[0], y0p, p[1]], B = [q[0], y0q, q[1]], C = [q[0], y1q, q[1]], D = [p[0], y1p, p[1]], L0 = G2.dist(p, q);
+      if (out) G.quad(A, B, C, D, [0, y0p, L0, y0q, L0, y1q, 0, y1p]); else G.quad(B, A, D, C, [L0, y0q, 0, y0p, 0, y1p, L0, y1q]);
+    };
+    face(a, b, ga, gb, ya + H, yb + H, n);
+    face(ia, ib, ya, yb, ya + H, yb + H, G2.mul(n, -1));
+    const A = [a[0], ya + H, a[1]], B = [b[0], yb + H, b[1]], C = [ib[0], yb + H, ib[1]], D = [ia[0], ya + H, ia[1]];
+    if (G2.dot(n, G2.inward(t)) > 0) G.quad(A, B, C, D, [0, 0, 1, 0, 1, 0.45, 0, 0.45]); else G.quad(D, C, B, A, [0, 0.45, 1, 0.45, 1, 0, 0, 0]);
+  }
 }
 
 export function buildFarGround(layout) {
@@ -250,6 +299,7 @@ export class StreetProps {
     const cars = (layout.params.cars ?? 1);
     const moving = [];
     for (const ch of layout.chains) {
+      if (ch.removed) continue;
       const len = ch.s1 - ch.s0; if (len < 8) continue;
       const n = Math.floor((len / 110) * cars + r());
       for (let k = 0; k < n; k++) {
@@ -261,6 +311,11 @@ export class StreetProps {
       const H = layout.highway, nh = Math.floor((H.len / 38) * cars);
       for (let k = 0; k < nh; k++) moving.push({ hw: H, dir: r() < 0.5 ? 1 : -1, lane: Math.floor(r() * 3), s: r() * H.len, v: r.range(17, 25) });
     }
+    for (const P of interchangePaths(layout)) { // ramps (one way) and roundabout rings (loop)
+      const np = Math.max(1, Math.floor((P.len / (P.loop ? 30 : 60)) * cars));
+      for (let k = 0; k < np; k++) moving.push({ path: P, s: (P.len * (k + r() * 0.5)) / np, v: P.loop ? r.range(6, 8) : r.range(11, 15) });
+    }
+    this.rbAt = new Map((layout.interchanges?.roundabouts || []).map((rb) => [rb.node, rb]));
     this.moving = moving;
     const total = Math.max(1, layout.parked.length + moving.length);
     this.cars = new THREE.InstancedMesh(carGeometry(), carMat, total);
@@ -284,8 +339,10 @@ export class StreetProps {
 
   _startTurn(c) {
     const node = c.dir > 0 ? c.ch.b : c.ch.a, refs = this.layout.nodeChains.get(node) || [];
-    let opts = refs.filter((ref) => ref.ch !== c.ch && ref.ch.s1 - ref.ch.s0 > 8);
-    if (!opts.length) opts = refs.filter((ref) => ref.ch.s1 - ref.ch.s0 > 8); // dead end: U-turn
+    if (c.ch.dead && c.ch.dead[c.dir > 0 ? "b" : "a"]) { c.dir = -c.dir; return; } // dead end in front of a ramp: U-turn
+    const usable = (ref) => !ref.ch.removed && !(ref.ch.dead && ref.ch.dead[ref.end]) && ref.ch.s1 - ref.ch.s0 > 8;
+    let opts = refs.filter((ref) => ref.ch !== c.ch && usable(ref));
+    if (!opts.length) opts = refs.filter(usable); // dead end: U-turn
     if (!opts.length) { c.dir = -c.dir; return; }
     const ref = opts[Math.floor(this._r() * opts.length)];
     const nd = ref.end === 'a' ? 1 : -1, ns = nd > 0 ? ref.ch.s0 : ref.ch.s1, lane = Math.min(c.lane, ref.ch.lanes - 1);
@@ -296,6 +353,15 @@ export class StreetProps {
     if (Math.abs(den) > 0.2) { const k = G2.cross(G2.sub(B.p, A.p), B.t) / den; if (k > 0 && k < 40) C = G2.add(A.p, G2.mul(A.t, k)); }
     const len = G2.dist(A.p, C) + G2.dist(C, B.p);
     c.turn = { A: A.p, B: B.p, C, t: 0, len: Math.max(1, len), next: { ch: ref.ch, dir: nd, s: ns, lane } };
+    const rb = this.rbAt && this.rbAt.get(node);
+    if (rb) { // circulate counter-clockwise (seen from above) on the ring lane instead of crossing the island
+      const r = rb.ri + 3.6, ang = (q) => Math.atan2(q[1] - rb.c[1], q[0] - rb.c[0]), a0 = ang(A.p), a1 = ang(B.p);
+      let da = a0 - a1; while (da <= 0.4) da += Math.PI * 2; while (da > Math.PI * 2 + 0.4) da -= Math.PI * 2;
+      const pts = [A.p], m = Math.ceil(da / 0.12);
+      for (let k = 1; k < m; k++) { const a = a0 - (da * k) / m; pts.push([rb.c[0] + Math.cos(a) * r, rb.c[1] + Math.sin(a) * r]); }
+      pts.push(B.p);
+      const pl = new G2.Polyline(pts); c.turn.poly = pl; c.turn.len = Math.max(1, pl.length);
+    }
   }
 
   update(dt) {
@@ -304,6 +370,14 @@ export class StreetProps {
     this.poolMat.opacity = n * 0.55;
     const { _m4: m4, _q: q, _p: p, _s: s, _up: up } = this;
     this.moving.forEach((c, i) => {
+      if (c.path) {
+        const P = c.path; c.s += c.v * dt; if (c.s >= P.len) c.s = P.loop ? c.s - P.len : 0;
+        const k = Math.min(P.P.length - 2, Math.floor(c.s / 2)), f = (c.s - k * 2) / 2, a = P.P[k], b = P.P[k + 1];
+        const tx = b.x - a.x, tz = b.z - a.z, tl = Math.hypot(tx, tz) || 1;
+        q.setFromAxisAngle(up, Math.atan2(tx, tz)); this._qp.setFromAxisAngle(this._ax, -Math.atan2(b.y - a.y, tl)); q.multiply(this._qp);
+        p.set(a.x + tx * f, a.y + (b.y - a.y) * f, a.z + tz * f); this.cars.setMatrixAt(this.movingOffset + i, m4.compose(p, q, s));
+        return;
+      }
       if (c.hw) {
         const S = c.hw.S;
         c.s += c.v * dt * c.dir; if (c.s < 0) c.s += c.hw.len; if (c.s > c.hw.len) c.s -= c.hw.len;
@@ -318,6 +392,7 @@ export class StreetProps {
       if (c.turn) {
         const T = c.turn; T.t += (c.v * 0.7 * dt) / T.len;
         if (T.t >= 1) { Object.assign(c, T.next); c.turn = null; }
+        else if (T.poly) { pos = T.poly.at(T.t * T.poly.length); dir = T.poly.tangent(T.t * T.poly.length); }
         else {
           const t = T.t, u = 1 - t;
           pos = [u * u * T.A[0] + 2 * u * t * T.C[0] + t * t * T.B[0], u * u * T.A[1] + 2 * u * t * T.C[1] + t * t * T.B[1]];
@@ -331,7 +406,7 @@ export class StreetProps {
       }
       const ty = terrain.base(pos[0], pos[1]);
       q.setFromAxisAngle(up, Math.atan2(dir[0], dir[1]));
-      if (terrain.k) { this._qp.setFromAxisAngle(this._ax, -Math.atan2(terrain.base(pos[0] + dir[0] * 2, pos[1] + dir[1] * 2) - terrain.base(pos[0] - dir[0] * 2, pos[1] - dir[1] * 2), 4)); q.multiply(this._qp); }
+      if (terrain.on) { this._qp.setFromAxisAngle(this._ax, -Math.atan2(terrain.base(pos[0] + dir[0] * 2, pos[1] + dir[1] * 2) - terrain.base(pos[0] - dir[0] * 2, pos[1] - dir[1] * 2), 4)); q.multiply(this._qp); }
       p.set(pos[0], ty, pos[1]);
       this.cars.setMatrixAt(this.movingOffset + i, m4.compose(p, q, s));
     });

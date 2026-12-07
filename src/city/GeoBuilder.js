@@ -89,9 +89,13 @@ export class GeoBuilder {
 
   /** quad from 4 corners (counter-clockwise seen from the front), flat normal, explicit uvs [u0,v0,...] */
   quad(a, b, c, d, uvs) {
-    const e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [d[0] - a[0], d[1] - a[1], d[2] - a[2]];
+    // normal from the diagonals: same direction as (b-a)x(d-a) for a planar quad, but still defined when two
+    // corners coincide (ramp mouths clamped onto a circle); fully degenerate quads are dropped (a zero normal
+    // would become NaN in the shader and smear through TAA)
+    const e1 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], e2 = [d[0] - b[0], d[1] - b[1], d[2] - b[2]];
     let nx = e1[1] * e2[2] - e1[2] * e2[1], ny = e1[2] * e2[0] - e1[0] * e2[2], nz = e1[0] * e2[1] - e1[1] * e2[0];
-    const il = 1 / (Math.hypot(nx, ny, nz) || 1); nx *= il; ny *= il; nz *= il;
+    const nl = Math.hypot(nx, ny, nz); if (nl < 1e-9) return;
+    const il = 1 / nl; nx *= il; ny *= il; nz *= il;
     const i0 = this.vert(a[0], a[1], a[2], nx, ny, nz, uvs[0], uvs[1]);
     this.vert(b[0], b[1], b[2], nx, ny, nz, uvs[2], uvs[3]);
     this.vert(c[0], c[1], c[2], nx, ny, nz, uvs[4], uvs[5]);

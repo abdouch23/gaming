@@ -10,6 +10,7 @@ import { L } from '../materials/layers.js';
 import { generateFurniture } from './Furniture.layout.js';
 import { terrain, setupTerrain } from './Terrain.js';
 import { generateHighway, highwayNearest } from './Deck.js';
+import { planInterchanges, curbCut } from './Interchange.js';
 
 export const CURB_H = 0.15;
 
@@ -18,11 +19,12 @@ export const DEFAULT_PARAMS = {
   avenueW: 20, streetW: 12, avenueEvery: 3, sidewalk: 4.5, cornerR: 4.5,
   rotation: 0, jitter: 0, curve: 0,
   downtown: 0.34, towerDensity: 1, heightScale: 1, density: 1, parks: 0.05,
-  trees: 1, cars: 1, lampSpacing: 30, cobble: 0.1, walkMix: 1, furniture: 1, terrain: 1, river: 1, highway: 1,
+  trees: 1, cars: 1, lampSpacing: 30, cobble: 0.1, walkMix: 1, furniture: 1, terrain: 1, river: 1, highway: 1, hills: 0,
   styles: { haussmann: true, brick: true, office: true, tower: true, townhouse: true },
 };
 
 export const PRESETS = {
+  hills: { label: 'مدينة الهضاب (GTA)', type: 'organic', size: 9, blockSize: 80, blockAspect: 0.85, avenueW: 20, streetW: 12, avenueEvery: 3, sidewalk: 4, cornerR: 5, rotation: 8, jitter: 0.15, curve: 0.4, downtown: 0.3, towerDensity: 0.8, heightScale: 1, density: 1, parks: 0.08, trees: 1.6, cars: 1, lampSpacing: 28, terrain: 1.4, hills: 1, river: 0, highway: 1, styles: { haussmann: true, brick: true, office: true, tower: true, townhouse: true } },
   manhattan: { label: 'مانهاتن', type: 'grid', size: 10, blockSize: 92, blockAspect: 0.6, avenueW: 22, streetW: 12, avenueEvery: 2, sidewalk: 4.5, cornerR: 3, rotation: 0, jitter: 0, curve: 0, downtown: 0.55, towerDensity: 1.8, heightScale: 1.5, density: 1, parks: 0.03, trees: 0.6, cars: 1.4, lampSpacing: 28, styles: { haussmann: false, brick: true, office: true, tower: true, townhouse: false } },
   paris: { cobble: 0.18, label: 'باريس (دائرية)', type: 'radial', size: 8, blockSize: 82, blockAspect: 0.9, avenueW: 24, streetW: 12, avenueEvery: 2, sidewalk: 5, cornerR: 4, rotation: 0, jitter: 0, curve: 0, downtown: 0.12, towerDensity: 0.4, heightScale: 1, density: 1, parks: 0.06, trees: 1.4, cars: 1, lampSpacing: 26, styles: { haussmann: true, brick: false, office: true, tower: true, townhouse: false } },
   barcelona: { label: 'برشلونة', type: 'grid', size: 9, blockSize: 105, blockAspect: 1, avenueW: 20, streetW: 16, avenueEvery: 4, sidewalk: 5, cornerR: 15, rotation: 45, jitter: 0, curve: 0, downtown: 0.2, towerDensity: 0.5, heightScale: 0.9, density: 1, parks: 0.04, trees: 1.5, cars: 1, lampSpacing: 30, styles: { haussmann: true, brick: true, office: true, tower: false, townhouse: false } },
@@ -176,7 +178,7 @@ export function generateLayout(params = {}) {
   const g = G.g, nodes = g.nodes;
 
   let radius = 0; for (const n of nodes) radius = Math.max(radius, G2.len(n));
-  setupTerrain({ seed, radius, amount: p.terrain, river: p.river });
+  setupTerrain({ seed, radius, amount: p.terrain, river: p.river, hills: p.hills });
   const t1 = p.downtown, t2 = p.downtown + (1 - p.downtown) * 0.4, t3 = p.downtown + (1 - p.downtown) * 0.8;
   const enabled = Object.keys(STYLES).filter((s) => p.styles[s]);
   const stylePick = (district) => {
@@ -363,7 +365,6 @@ export function generateLayout(params = {}) {
     for (let i = 0; i < blocks.length; i++) { const k = bb[i]; if (x < k[0] || x > k[2] || z < k[1] || z > k[3]) continue; if (G2.pointInPoly([x, z], blocks[i].curb)) return blocks[i]; }
     return null;
   };
-  const groundY = (x, z) => terrain.base(x, z) + (blockAt(x, z) ? CURB_H : 0);
   const cbb = chains.map((c) => { const q = bbox(c.pl.pts), m = c.w / 2 + 1; return [q[0] - m, q[1] - m, q[2] + m, q[3] + m]; });
   const roadAt = (x, z) => {
     for (let i = 0; i < chains.length; i++) {
@@ -373,9 +374,25 @@ export function generateLayout(params = {}) {
     }
     return null;
   };
-  let highway = null;
+  let highway = null, ixPlan = null;
   if (p.highway > 0 && radius >= 150) {
+    // Try the free random alignment first, then alignments along the dominant street direction passing over
+    // central intersections; keep the one that fits the most interchanges (dry runs, nothing is mutated).
+    const ixCtx = { nodes, nodeChains, chains, blocks, buildings, trees, lamps, parked, intersections, roadAt, p };
+    const fit = (H) => planInterchanges({ ...ixCtx, highway: H }, true).roundabouts.length;
     highway = generateHighway(radius, seed);
+    let best = fit(highway);
+    if (best < 2) {
+      const hist = new Float64Array(36);
+      for (const ch of chains) { const P = ch.pl.pts; for (let j = 0; j < P.length - 1; j++) { const a = Math.atan2(P[j + 1][1] - P[j][1], P[j + 1][0] - P[j][0]); hist[Math.floor((((a % Math.PI) + Math.PI) % Math.PI) / Math.PI * 36) % 36] += G2.dist(P[j], P[j + 1]); } }
+      const th = ((hist.indexOf(Math.max(...hist)) + 0.5) / 36) * Math.PI;
+      const central = [...nodeChains].filter(([, refs]) => refs.length >= 3).map(([n]) => nodes[n]).filter((q) => G2.len(q) < radius * 0.45).sort((a, b) => G2.len(a) - G2.len(b)).slice(0, 10);
+      outer: for (const t of [th, th + Math.PI / 2]) for (const q of central) for (const ph of [0, Math.PI / 2, Math.PI, Math.PI * 1.5]) {
+        const H = generateHighway(radius, seed, { th: t, through: q, ph }), k = fit(H);
+        if (k > best) { best = k; highway = H; if (k >= 2) break outer; }
+      }
+    }
+    ixPlan = best;
     const hwr = highway.w / 2, near = (x, z) => highwayNearest(highway, x, z).d;
     for (let i = buildings.length - 1; i >= 0; i--) {
       const b = buildings[i];
@@ -384,6 +401,11 @@ export function generateLayout(params = {}) {
     for (let i = trees.length - 1; i >= 0; i--) if (near(trees[i].x, trees[i].z) < hwr + 3.5) trees.splice(i, 1);
     for (let i = lamps.length - 1; i >= 0; i--) if (near(lamps[i].x, lamps[i].z) < hwr + 1) lamps.splice(i, 1);
   }
+  void ixPlan;
+  const interchanges = highway ? planInterchanges({ highway, nodes, nodeChains, chains, blocks, buildings, trees, lamps, parked, intersections, roadAt, p }) : null;
+  const cuts = interchanges ? interchanges.cuts : [];
+  const curbLift = (x, z) => (cuts.length ? 1 - curbCut(cuts, x, z) : 1);
+  const groundY = (x, z) => terrain.base(x, z) + (blockAt(x, z) ? CURB_H * curbLift(x, z) : 0);
   if (terrain.on) {
     for (const t of trees) t.y += terrain.base(t.x, t.z);
     for (const l of lamps) l.y = groundY(l.x, l.z);
@@ -391,7 +413,7 @@ export function generateLayout(params = {}) {
   }
   const furniture = generateFurniture(buildings, trees, lamps, p, groundY);
   return {
-    params: p, seed, highway, groundY, blockAt, roadAt, nodes, blocks, buildings, chains, nodeChains, intersections, parked, lamps, trees, furniture, hull, radius,
+    params: p, seed, highway, interchanges, curbLift, groundY, blockAt, roadAt, nodes, blocks, buildings, chains, nodeChains, intersections, parked, lamps, trees, furniture, hull, radius,
     bounds: { minX, maxX, minZ, maxZ }, totX: maxX - minX + p.avenueW, totZ: maxZ - minZ + p.avenueW, maxW: Math.max(p.avenueW, p.streetW),
   };
 }

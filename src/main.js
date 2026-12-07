@@ -61,7 +61,8 @@ const PARAM_UI = [
   ['trees', 'كثافة الأشجار', 0, 2.5, 0.05],
   ['cars', 'كثافة السيارات', 0, 2.5, 0.05],
   ['lampSpacing', 'تباعد أعمدة الإنارة', 14, 60, 1],
-  ['terrain', 'ارتفاع التضاريس', 0, 1.6, 0.05],
+  ['terrain', 'ارتفاع التضاريس', 0, 3, 0.05],
+  ['hills', 'هضاب كبيرة (مدينة فوق التلال)', 0, 1.5, 0.05],
   ['river', 'نهر وجسور (0/1)', 0, 1, 1],
   ['highway', 'طريق سريع علوي (0/1)', 0, 1, 1],
 ];
@@ -87,7 +88,8 @@ function buildParamUI() {
   $('preset').addEventListener('change', (e) => {
     const pr = PRESETS[e.target.value]; if (!pr) return;
     const { label, ...rest } = pr; void label;
-    Object.assign(params, structuredClone(rest)); syncParamUI(); buildCity();
+    const { terrain, river, highway, hills } = DEFAULT_PARAMS; // presets without landform keys get the default landform
+    Object.assign(params, { terrain, river, highway, hills }, structuredClone(rest)); syncParamUI(); buildCity();
   });
   $('p_type').addEventListener('change', (e) => { params.type = e.target.value; $('preset').value = ''; scheduleGen(); });
   $('p_seed').addEventListener('change', (e) => { params.seed = +e.target.value | 0; scheduleGen(); });

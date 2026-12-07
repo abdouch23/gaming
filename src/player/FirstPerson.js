@@ -102,12 +102,16 @@ export class FirstPerson {
     for (const k of this.blocks) {
       if (x < k.x0 || x > k.x1 || z < k.z0 || z > k.z1) continue;
       if (!G2.pointInPoly([x, z], k.b.curb)) continue;
-      const py = terrain.base(x, z);
-      h = py + CURB_H;
-      if (k.b.lawn && G2.pointInPoly([x, z], k.b.lot)) h = py + CURB_H + 0.1;
+      const py = terrain.base(x, z), lf = lay.curbLift ? lay.curbLift(x, z) : 1;
+      h = py + CURB_H * lf;
+      if (k.b.lawn && G2.pointInPoly([x, z], k.b.lot)) h = py + (CURB_H + 0.1) * lf;
       break;
     }
     if (lay.highway) { const n = highwayNearest(lay.highway, x, z); if (n.d < lay.highway.w / 2 && n.y <= feet + STEP && n.y > h) h = n.y; }
+    for (const R of lay.interchanges?.ramps || []) { // ramps: centre-line samples carry the local width
+      const n = highwayNearest(R, x, z), a = R.S[n.i], b = R.S[n.i + 1], w = a.w + (b.w - a.w) * n.t;
+      if (n.d < w / 2 && n.y <= feet + STEP && n.y > h) h = n.y;
+    }
     if (this.demo) for (const b of this.demo.world.bodies) { // rubble surfaces
       const dx = x - b.p.x, dz = z - b.p.z, rr = b.r * 0.92, d2 = dx * dx + dz * dz;
       if (d2 >= rr * rr) continue;
