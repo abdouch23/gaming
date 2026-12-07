@@ -18,11 +18,12 @@ export const DEFAULT_PARAMS = {
   avenueW: 20, streetW: 12, avenueEvery: 3, sidewalk: 4.5, cornerR: 4.5,
   rotation: 0, jitter: 0, curve: 0,
   downtown: 0.34, towerDensity: 1, heightScale: 1, density: 1, parks: 0.05,
-  trees: 1, cars: 1, lampSpacing: 30, cobble: 0.1, walkMix: 1, furniture: 1, terrain: 1, river: 1, highway: 1,
+  trees: 1, cars: 1, lampSpacing: 30, cobble: 0.1, walkMix: 1, furniture: 1, terrain: 1, river: 1, highway: 1, hills: 0,
   styles: { haussmann: true, brick: true, office: true, tower: true, townhouse: true },
 };
 
 export const PRESETS = {
+  hills: { label: 'مدينة الهضاب (GTA)', type: 'organic', size: 9, blockSize: 80, blockAspect: 0.85, avenueW: 20, streetW: 12, avenueEvery: 3, sidewalk: 4, cornerR: 5, rotation: 8, jitter: 0.15, curve: 0.4, downtown: 0.3, towerDensity: 0.8, heightScale: 1, density: 1, parks: 0.08, trees: 1.6, cars: 1, lampSpacing: 28, terrain: 1.4, hills: 1, river: 0, highway: 1, styles: { haussmann: true, brick: true, office: true, tower: true, townhouse: true } },
   manhattan: { label: 'مانهاتن', type: 'grid', size: 10, blockSize: 92, blockAspect: 0.6, avenueW: 22, streetW: 12, avenueEvery: 2, sidewalk: 4.5, cornerR: 3, rotation: 0, jitter: 0, curve: 0, downtown: 0.55, towerDensity: 1.8, heightScale: 1.5, density: 1, parks: 0.03, trees: 0.6, cars: 1.4, lampSpacing: 28, styles: { haussmann: false, brick: true, office: true, tower: true, townhouse: false } },
   paris: { cobble: 0.18, label: 'باريس (دائرية)', type: 'radial', size: 8, blockSize: 82, blockAspect: 0.9, avenueW: 24, streetW: 12, avenueEvery: 2, sidewalk: 5, cornerR: 4, rotation: 0, jitter: 0, curve: 0, downtown: 0.12, towerDensity: 0.4, heightScale: 1, density: 1, parks: 0.06, trees: 1.4, cars: 1, lampSpacing: 26, styles: { haussmann: true, brick: false, office: true, tower: true, townhouse: false } },
   barcelona: { label: 'برشلونة', type: 'grid', size: 9, blockSize: 105, blockAspect: 1, avenueW: 20, streetW: 16, avenueEvery: 4, sidewalk: 5, cornerR: 15, rotation: 45, jitter: 0, curve: 0, downtown: 0.2, towerDensity: 0.5, heightScale: 0.9, density: 1, parks: 0.04, trees: 1.5, cars: 1, lampSpacing: 30, styles: { haussmann: true, brick: true, office: true, tower: false, townhouse: false } },
@@ -176,7 +177,7 @@ export function generateLayout(params = {}) {
   const g = G.g, nodes = g.nodes;
 
   let radius = 0; for (const n of nodes) radius = Math.max(radius, G2.len(n));
-  setupTerrain({ seed, radius, amount: p.terrain, river: p.river });
+  setupTerrain({ seed, radius, amount: p.terrain, river: p.river, hills: p.hills });
   const t1 = p.downtown, t2 = p.downtown + (1 - p.downtown) * 0.4, t3 = p.downtown + (1 - p.downtown) * 0.8;
   const enabled = Object.keys(STYLES).filter((s) => p.styles[s]);
   const stylePick = (district) => {
