@@ -21,12 +21,15 @@ export function addDeckStructure(G, L, S, hw, o = {}) {
   const { thick = 1.3, barrier = 0, pierEvery = 0, pierCols = [0], pierW = 2.2, pierDepth = 1.8, minClear = 3, beam = 0.8, skipLow = 0.25 } = o;
   const M = new THREE.Matrix4(), R = new THREE.Matrix4();
   const bot = S.map((a) => Math.max(a.y - thick, a.gnd - 0.3));
-  // k in [-hw, hw]: mitred edge points when supplied (er/el), else the centre-line normal
+  // k in [-hw, hw]: point |k| from the centre towards that side's edge; with mitred edges (er/el) the offset is
+  // measured inward from the actual edge, so decks of varying width (ramp tapers) keep true barrier thickness
   const side = (a, k) => {
     const e = k >= 0 ? a.er : a.el;
     if (!e) return [a.x + a.nx * k, a.z + a.nz * k];
-    const f = Math.abs(k) / hw; return [a.x + (e[0] - a.x) * f, a.z + (e[1] - a.z) * f];
+    const he = Math.hypot(e[0] - a.x, e[1] - a.z) || 1, f = Math.max(0, 1 - (hw - Math.abs(k)) / he);
+    return [a.x + (e[0] - a.x) * f, a.z + (e[1] - a.z) * f];
   };
+  const barrierOn = o.barrierOn || (() => true);
   const ey = (a, sg) => (sg > 0 ? a.yr : a.yl) ?? a.y;
   G.set(L.PRECAST, CONC, NOFAC);
   for (let i = 0; i < S.length - 1; i++) {
@@ -41,6 +44,7 @@ export function addDeckStructure(G, L, S, hw, o = {}) {
     if (barrier > 0 && (!low || o.barrierAlways)) {
       const t = 0.45;
       for (const sg of [1, -1]) {
+        if (!barrierOn(i, sg)) continue;
         const o0 = side(a, sg * hw), o1 = side(b, sg * hw), i0 = side(a, sg * (hw - t)), i1 = side(b, sg * (hw - t));
         const ya = ey(a, sg), yb = ey(b, sg);
         wall(G, o0, o1, ya, yb, ya + barrier, yb + barrier, sg, a.s, b.s);
@@ -54,6 +58,7 @@ export function addDeckStructure(G, L, S, hw, o = {}) {
     for (let i = 1; i < S.length - 1; i += pierEvery) {
       const a = S[i], clear = a.y - a.gnd;
       if (clear < minClear) continue;
+      if (o.skipPier && pierCols.some((c) => o.skipPier(a.x - a.nx * c * hw, a.z - a.nz * c * hw))) continue;
       const tx = a.nz, tz = -a.nx, ang = Math.atan2(tx, tz);
       M.makeTranslation(a.x, 0, a.z).multiply(R.makeRotationY(ang)); G.setTransform(M);
       G.set(L.PRECAST, CONC, NOFAC);
@@ -72,10 +77,14 @@ const smoothArr = (v, k = 3, passes = 3) => {
   return a;
 };
 
-export function generateHighway(radius, seed) {
+export function generateHighway(radius, seed, o = {}) {
   const r = mulberry32((seed | 0) * 13 + 5), TWO = Math.PI * 2;
-  const th = r() * Math.PI, dir = [Math.cos(th), Math.sin(th)], perp = [-dir[1], dir[0]];
-  const off = (r() - 0.5) * 0.5 * radius, B = radius * 0.1, lam = (radius + 320) * 1.3, ph = r() * TWO, Lh = radius + 360, step = 14, H0 = 9;
+  const th0 = r() * Math.PI, off0 = (r() - 0.5) * 0.5 * radius, ph0 = r() * TWO;
+  const th = o.th ?? th0, dir = [Math.cos(th), Math.sin(th)], perp = [-dir[1], dir[0]];
+  const B = radius * 0.1, lam = (radius + 320) * 1.3, ph = o.ph ?? ph0, Lh = radius + 360, step = 14, H0 = 9;
+  // o.through = [x, z]: choose the offset so the centre line passes exactly over that point
+  let off = off0;
+  if (o.through) { const t = o.through[0] * dir[0] + o.through[1] * dir[1], lat = o.through[0] * perp[0] + o.through[1] * perp[1]; off = lat - B * Math.sin((TWO * t) / lam + ph); }
   const P = [];
   for (let t = -Lh; t <= Lh + 1e-6; t += step) { const lat = off + B * Math.sin((TWO * t) / lam + ph); P.push([dir[0] * t + perp[0] * lat, dir[1] * t + perp[1] * lat, t]); }
   const raw = P.map(([x, z, t]) => terrain.base(x, z) + H0 * sstep(0, 1, Math.min(t + Lh, Lh - t) / 220));
@@ -104,11 +113,29 @@ export function highwayNearest(H, x, z) {
 
 /** road strip + underside + barriers + piers for the highway */
 export function addHighway(G, L, H) {
-  const S = H.S, hw = H.w / 2;
+  const hw = H.w / 2, gaps = H.gaps || [], noPier = H.noPier || [];
+  // resampled at 3.5 m so barrier openings for merging ramps line up with the ramp tapers
+  const S = [];
+  for (let s = 0; ; s += 3.5) { const c = hwAt(H, Math.min(s, H.len)); S.push({ ...c, gnd: terrain.ground(c.x, c.z), s: Math.min(s, H.len) }); if (s >= H.len) break; }
   G.set(L.ASPHALT, [0.9, 0.9, 0.92], [H.len, H.w, 3, -1 - 1], 0.37);
   for (let i = 0; i < S.length - 1; i++) {
     const a = S[i], b = S[i + 1];
     G.quad([a.x + a.nx * hw, a.y, a.z + a.nz * hw], [b.x + b.nx * hw, b.y, b.z + b.nz * hw], [b.x - b.nx * hw, b.y, b.z - b.nz * hw], [a.x - a.nx * hw, a.y, a.z - a.nz * hw], [hw, a.s, hw, b.s, -hw, b.s, -hw, a.s]);
   }
-  addDeckStructure(G, L, S, hw, { thick: 1.4, barrier: 0.95, barrierAlways: true, pierEvery: 2, pierCols: [-0.5, 0.5], pierW: 2.3, pierDepth: 2, minClear: 3 });
+  addDeckStructure(G, L, S, hw, {
+    thick: 1.4, barrier: 0.95, barrierAlways: true, pierEvery: 8, pierCols: [-0.5, 0.5], pierW: 2.3, pierDepth: 2, minClear: 3,
+    barrierOn: (i, sg) => !gaps.some((g) => g.side === sg && S[i].s < g.s1 && S[i + 1].s > g.s0),
+    skipPier: (x, z) => noPier.some((q) => { const d = Math.hypot(x - q.x, z - q.z); return d > q.r0 && d < q.r1; }),
+  });
+}
+
+/** highway centre line interpolated at arc length s */
+export function hwAt(H, s) {
+  const S = H.S; s = Math.max(0, Math.min(H.len, s));
+  let i = Math.min(S.length - 2, Math.max(0, Math.floor(s / 14)));
+  while (i > 0 && S[i].s > s) i--;
+  while (i < S.length - 2 && S[i + 1].s < s) i++;
+  const a = S[i], b = S[i + 1], t = Math.max(0, Math.min(1, (s - a.s) / ((b.s - a.s) || 1)));
+  const nx = a.nx + (b.nx - a.nx) * t, nz = a.nz + (b.nz - a.nz) * t, nl = Math.hypot(nx, nz) || 1;
+  return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t, y: a.y + (b.y - a.y) * t, nx: nx / nl, nz: nz / nl };
 }

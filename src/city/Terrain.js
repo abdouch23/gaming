@@ -20,14 +20,18 @@ function vnoise(x, z, s) {
 const LAMBDA = [900, 450, 225], WGT = [1, 0.5, 0.22];
 
 export const terrain = {
-  on: false, k: 0, ext: 1600, radius: 300, seed: 0, ox: 0, oz: 0, raw0: 0, river: null,
+  on: false, k: 0, ext: 1600, radius: 300, seed: 0, ox: 0, oz: 0, raw0: 0, river: null, hills: [],
   raw(x, z) {
     let h = 0;
     for (let i = 0; i < 3; i++) h += WGT[i] * (vnoise(x / LAMBDA[i] + this.ox, z / LAMBDA[i] + this.oz, this.seed + i) - 0.5);
     return h;
   },
   fade(x, z) { return 1 - sstep(this.ext * 0.7, this.ext, Math.hypot(x, z)); },
-  base(x, z) { return this.k ? this.k * (this.raw(x, z) - this.raw0) * this.fade(x, z) : 0; },
+  base(x, z) {
+    let h = this.k ? this.k * (this.raw(x, z) - this.raw0) : 0;
+    for (const H of this.hills) h += H.h * (1 - sstep(0, H.r, Math.hypot(x - H.x, z - H.z))); // smoothstep dome: max grade 1.5 h/r
+    return h && h * this.fade(x, z);
+  },
   /** distance to the river centre line (analytic, O(1)); Infinity without a river */
   riverDist(x, z) {
     const R = this.river; if (!R) return Infinity;
@@ -51,11 +55,11 @@ export const terrain = {
   inValley(x, z, margin = 10) { const R = this.river; return !!R && this.riverDist(x, z) < R.W + margin; },
 };
 
-export function setupTerrain({ seed = 0, radius = 300, amount = 1, river = 1 } = {}) {
+export function setupTerrain({ seed = 0, radius = 300, amount = 1, river = 1, hills = 0 } = {}) {
   const T = terrain, r = mulberry32((seed | 0) * 7 + 11);
-  T.seed = seed | 0; T.radius = radius; T.ext = Math.max(1600, radius * 2.6); T.river = null; T.k = 0;
+  T.seed = seed | 0; T.radius = radius; T.ext = Math.max(1600, radius * 2.6); T.river = null; T.k = 0; T.hills = [];
   T.ox = r() * 1000; T.oz = r() * 1000; T.raw0 = 0;
-  T.on = amount > 0 || (river > 0 && radius >= 120);
+  T.on = amount > 0 || hills > 0 || (river > 0 && radius >= 120);
   if (amount > 0) {
     T.raw0 = T.raw(0, 0);
     const sl = [], R = radius * 1.15 + 60;
@@ -71,6 +75,19 @@ export function setupTerrain({ seed = 0, radius = 300, amount = 1, river = 1 } =
       dir, perp: [-dir[1], dir[0]], d0: (r() - 0.5) * 0.7 * radius, A: Math.min(28, Math.max(10, radius * 0.045)),
       lam: Math.max(900, radius * 2.4) + r() * 400, ph: r() * Math.PI * 2, W: 13 + r() * 5, D: 6, bank: 38,
     };
+  }
+  if (hills > 0 && radius >= 120) { // large hills on the outskirts that the city climbs, kept away from the river
+    const n = hills >= 0.5 ? 2 : 1, a0 = r() * Math.PI * 2;
+    for (let i = 0; i < n; i++) {
+      const R = Math.max(220, radius * (0.55 + r() * 0.2)), Hh = (16 + r() * 12) * hills * (R / 300);
+      let best = null;
+      for (let k = 0; k < 12; k++) {
+        const a = a0 + i * Math.PI + (k - 6) * 0.35, d = radius * (0.5 + r() * 0.3), x = Math.cos(a) * d, z = Math.sin(a) * d;
+        const clear = T.river ? T.riverDist(x, z) - R * 0.85 : 1e9 - k;
+        if (!best || clear > best.clear) best = { x, z, clear };
+      }
+      T.hills.push({ x: best.x, z: best.z, r: R, h: Hh });
+    }
   }
   return T;
 }
