@@ -21,25 +21,32 @@ export function addDeckStructure(G, L, S, hw, o = {}) {
   const { thick = 1.3, barrier = 0, pierEvery = 0, pierCols = [0], pierW = 2.2, pierDepth = 1.8, minClear = 3, beam = 0.8, skipLow = 0.25 } = o;
   const M = new THREE.Matrix4(), R = new THREE.Matrix4();
   const bot = S.map((a) => Math.max(a.y - thick, a.gnd - 0.3));
-  const side = (a, k) => [a.x + a.nx * k, a.z + a.nz * k];
+  // k in [-hw, hw]: mitred edge points when supplied (er/el), else the centre-line normal
+  const side = (a, k) => {
+    const e = k >= 0 ? a.er : a.el;
+    if (!e) return [a.x + a.nx * k, a.z + a.nz * k];
+    const f = Math.abs(k) / hw; return [a.x + (e[0] - a.x) * f, a.z + (e[1] - a.z) * f];
+  };
+  const ey = (a, sg) => (sg > 0 ? a.yr : a.yl) ?? a.y;
   G.set(L.PRECAST, CONC, NOFAC);
   for (let i = 0; i < S.length - 1; i++) {
     const a = S[i], b = S[i + 1], clear = (a.y - a.gnd + b.y - b.gnd) / 2;
     const low = clear < skipLow;
     if (!low) {
       const Ra = side(a, hw), Rb = side(b, hw), La = side(a, -hw), Lb = side(b, -hw);
-      wall(G, Ra, Rb, bot[i], bot[i + 1], a.y, b.y, 1, a.s, b.s);
-      wall(G, La, Lb, bot[i], bot[i + 1], a.y, b.y, -1, a.s, b.s);
+      wall(G, Ra, Rb, bot[i], bot[i + 1], ey(a, 1), ey(b, 1), 1, a.s, b.s);
+      wall(G, La, Lb, bot[i], bot[i + 1], ey(a, -1), ey(b, -1), -1, a.s, b.s);
       G.quad([Ra[0], bot[i], Ra[1]], [La[0], bot[i], La[1]], [Lb[0], bot[i + 1], Lb[1]], [Rb[0], bot[i + 1], Rb[1]], [Ra[0], Ra[1], La[0], La[1], Lb[0], Lb[1], Rb[0], Rb[1]]);
     }
     if (barrier > 0 && (!low || o.barrierAlways)) {
       const t = 0.45;
       for (const sg of [1, -1]) {
         const o0 = side(a, sg * hw), o1 = side(b, sg * hw), i0 = side(a, sg * (hw - t)), i1 = side(b, sg * (hw - t));
-        wall(G, o0, o1, a.y, b.y, a.y + barrier, b.y + barrier, sg, a.s, b.s);
-        wall(G, i0, i1, a.y, b.y, a.y + barrier, b.y + barrier, -sg, a.s, b.s);
-        const top = sg > 0 ? [o0, o1, i1, i0] : [i0, i1, o1, o0];
-        G.quad([top[0][0], a.y + barrier, top[0][1]], [top[1][0], b.y + barrier, top[1][1]], [top[2][0], b.y + barrier, top[2][1]], [top[3][0], a.y + barrier, top[3][1]], [0, 0, 1, 0, 1, 0.45, 0, 0.45]);
+        const ya = ey(a, sg), yb = ey(b, sg);
+        wall(G, o0, o1, ya, yb, ya + barrier, yb + barrier, sg, a.s, b.s);
+        wall(G, i0, i1, ya, yb, ya + barrier, yb + barrier, -sg, a.s, b.s);
+        const top = sg > 0 ? [o0, o1, i1, i0] : [i0, i1, o1, o0], ty = [ya, yb, yb, ya];
+        G.quad([top[0][0], ty[0] + barrier, top[0][1]], [top[1][0], ty[1] + barrier, top[1][1]], [top[2][0], ty[2] + barrier, top[2][1]], [top[3][0], ty[3] + barrier, top[3][1]], [0, 0, 1, 0, 1, 0.45, 0, 0.45]);
       }
     }
   }

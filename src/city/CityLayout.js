@@ -8,7 +8,7 @@ import { STYLES, makeBuilding } from './BuildingGenerator.js';
 import * as G2 from '../core/geom2d.js';
 import { L } from '../materials/layers.js';
 import { generateFurniture } from './Furniture.layout.js';
-import { terrain, setupTerrain, fitPlane, planeY, FLAT } from './Terrain.js';
+import { terrain, setupTerrain } from './Terrain.js';
 import { generateHighway, highwayNearest } from './Deck.js';
 
 export const CURB_H = 0.15;
@@ -205,7 +205,7 @@ export function generateLayout(params = {}) {
     const c = G2.centroid(outer), dn = G2.len(c) / (radius || 1) + (r() - 0.5) * 0.1;
     const district = dn < t1 ? 'downtown' : dn < t2 ? 'midtown' : dn < t3 ? 'residential' : 'suburb';
     const park = !!f.park || (district !== 'downtown' && (r() < p.parks || (p.parks > 0.02 && fi === parkPick)));
-    const block = { id: blocks.length, outer, curb, inner, lot, cx: c[0], cz: c[1], district, park, plaza: !!f.plaza, buildings: [], paths: [], pad: terrain.on ? makePad(curb) : FLAT, lawn: park || district !== 'downtown', walk: pickWalk(p, district, blocks.length, seed, !!f.plaza) };
+    const block = { id: blocks.length, outer, curb, inner, lot, cx: c[0], cz: c[1], district, park, plaza: !!f.plaza, buildings: [], paths: [], lawn: park || district !== 'downtown', walk: pickWalk(p, district, blocks.length, seed, !!f.plaza) };
     blocks.push(block);
     if (park) { parkContents(block, r, p, trees); return; }
 
@@ -259,7 +259,7 @@ export function generateLayout(params = {}) {
         let left = false, right = false;
         for (const o of nb) { if (G2.dot(G2.sub(o.ctr, q.ctr), lx) > 0) right = true; else left = true; }
         const hs = q.style === 'tower' ? Math.max(0.6, 1.35 - dn * 0.8) : 1;
-        const foot = terrain.on ? footing(block.pad, q) : { y: 0, skirt: 0 };
+        const foot = terrain.on ? footing(q) : { y: 0, skirt: 0 };
         const b = makeBuilding({ id: bid++, seed: (seed * 7349 + bid * 977) >>> 0, style: q.style, cx: q.ctr[0], cz: q.ctr[1], angle: q.angle, w: q.w, d: q.d, y: foot.y, skirt: foot.skirt, heightScale: hs * p.heightScale, blankLeft: left, blankRight: right });
         b.block = block; block.buildings.push(b); buildings.push(b);
       });
@@ -363,7 +363,7 @@ export function generateLayout(params = {}) {
     for (let i = 0; i < blocks.length; i++) { const k = bb[i]; if (x < k[0] || x > k[2] || z < k[1] || z > k[3]) continue; if (G2.pointInPoly([x, z], blocks[i].curb)) return blocks[i]; }
     return null;
   };
-  const groundY = (x, z) => { const bl = blockAt(x, z); return bl ? planeY(bl.pad, x, z) + CURB_H : terrain.base(x, z); };
+  const groundY = (x, z) => terrain.base(x, z) + (blockAt(x, z) ? CURB_H : 0);
   const cbb = chains.map((c) => { const q = bbox(c.pl.pts), m = c.w / 2 + 1; return [q[0] - m, q[1] - m, q[2] + m, q[3] + m]; });
   const roadAt = (x, z) => {
     for (let i = 0; i < chains.length; i++) {
@@ -385,9 +385,9 @@ export function generateLayout(params = {}) {
     for (let i = lamps.length - 1; i >= 0; i--) if (near(lamps[i].x, lamps[i].z) < hwr + 1) lamps.splice(i, 1);
   }
   if (terrain.on) {
-    for (const t of trees) { const bl = blockAt(t.x, t.z); t.y += bl ? planeY(bl.pad, t.x, t.z) : terrain.base(t.x, t.z); }
+    for (const t of trees) t.y += terrain.base(t.x, t.z);
     for (const l of lamps) l.y = groundY(l.x, l.z);
-    for (const c of parked) c.y = terrain.base(c.x, c.z);
+    for (let i = parked.length - 1; i >= 0; i--) { const c = parked[i]; if (terrain.base(c.x, c.z) - terrain.ground(c.x, c.z) > 0.3) parked.splice(i, 1); else c.y = terrain.base(c.x, c.z); } // no parking on bridges (barriers)
   }
   const furniture = generateFurniture(buildings, trees, lamps, p, groundY);
   return {
@@ -430,18 +430,13 @@ function segDist(p, a, b) {
   return G2.dist(p, G2.add(a, G2.mul(ab, t)));
 }
 
-// tilted pad for a block: least-squares plane through the road-level surface along its curb, never below the road
-function makePad(curb) {
-  const P = fitPlane(curb, (x, z) => terrain.base(x, z));
-  let lift = 0; for (const q of curb) lift = Math.max(lift, terrain.base(q[0], q[1]) - planeY(P, q[0], q[1]));
-  P.y0 += lift;
-  return P;
-}
-
-// building base level: flush with the pad at the middle of the street-facing side; a plinth covers the downhill corners
-function footing(pad, q) {
-  const c = Math.cos(q.angle || 0), s = Math.sin(q.angle || 0), at = (lx, lz) => planeY(pad, q.ctr[0] + lx * c + lz * s, q.ctr[1] - lx * s + lz * c);
-  const y = at(0, q.d / 2);
-  let low = y; for (const sx of [-1, 1]) for (const sz of [-1, 1]) low = Math.min(low, at((sx * q.w) / 2, (sz * q.d) / 2));
-  return { y, skirt: y - low > 0.08 ? y - low + 0.08 : 0 };
+// building base level: flush with the terrain at the middle of the street-facing side. The plinth reaches the
+// minimum of H over the footprint outline (sampled at <= 2 m, not just the corners), so no edge floats.
+function footing(q) {
+  const c = Math.cos(q.angle || 0), s = Math.sin(q.angle || 0), at = (lx, lz) => terrain.base(q.ctr[0] + lx * c + lz * s, q.ctr[1] - lx * s + lz * c);
+  const y = at(0, q.d / 2), nw = Math.max(1, Math.ceil(q.w / 2)), nd = Math.max(1, Math.ceil(q.d / 2));
+  let low = y;
+  for (let i = 0; i <= nw; i++) for (const sz of [-1, 1]) low = Math.min(low, at(-q.w / 2 + (q.w * i) / nw, (sz * q.d) / 2));
+  for (let i = 0; i <= nd; i++) for (const sx of [-1, 1]) low = Math.min(low, at((sx * q.w) / 2, -q.d / 2 + (q.d * i) / nd));
+  return { y, skirt: y - low > 0.02 ? y - low + 0.08 : 0 };
 }

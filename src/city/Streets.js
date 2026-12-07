@@ -7,7 +7,7 @@ import { GeoBuilder } from './GeoBuilder.js';
 import { L } from '../materials/layers.js';
 import { CURB_H } from './CityLayout.js';
 import { mulberry32 } from '../core/rng.js';
-import { terrain, planeY, fitPlane, sstep, FLAT } from './Terrain.js';
+import { terrain, sstep } from './Terrain.js';
 import { addDeckStructure, addHighway } from './Deck.js';
 import * as G2 from '../core/geom2d.js';
 
@@ -26,7 +26,7 @@ export function buildGround(layout) {
     const len = ch.s1 - ch.s0; if (len < 1) continue;
     const pl = ch.pl, hw = ch.w / 2;
     let pts = [{ p: pl.at(ch.s0), s: ch.s0 }, ...pl.between(ch.s0, ch.s1).map((v) => ({ p: v.p, s: v.s })), { p: pl.at(ch.s1), s: ch.s1 }];
-    if (T.on) { const dense = []; for (let i = 0; i < pts.length - 1; i++) { const n = Math.max(1, Math.ceil((pts[i + 1].s - pts[i].s) / 6)); for (let k = 0; k < n; k++) { const s = pts[i].s + ((pts[i + 1].s - pts[i].s) * k) / n; dense.push(k ? { p: pl.at(s), s } : pts[i]); } } dense.push(pts[pts.length - 1]); pts = dense; }
+    if (T.on) { const dense = []; for (let i = 0; i < pts.length - 1; i++) { const n = Math.max(1, Math.ceil((pts[i + 1].s - pts[i].s) / 3)); for (let k = 0; k < n; k++) { const s = pts[i].s + ((pts[i + 1].s - pts[i].s) * k) / n; dense.push(k ? { p: pl.at(s), s } : pts[i]); } } dense.push(pts[pts.length - 1]); pts = dense; }
     const R = [], Lf = [];
     pts.forEach((q, i) => {
       let nr;
@@ -40,37 +40,51 @@ export function buildGround(layout) {
     const flags = (ch.avenue ? 1 : 0) + (ch.cross.a ? 2 : 0) + (ch.cross.b ? 4 : 0) + (ch.cobble ? 8 : 0);
     G.set(ch.cobble ? L.COBBLE : L.ASPHALT, [1, 1, 1], [len, ch.w, ch.lanes, -1 - flags], (ch.id * 0.618) % 1);
     for (let i = 0; i < pts.length - 1; i++) {
-      const v0 = pts[i].s - ch.s0, v1 = pts[i + 1].s - ch.s0;
-      G.quad([R[i][0], by(R[i][0], R[i][1]), R[i][1]], [R[i + 1][0], by(R[i + 1][0], R[i + 1][1]), R[i + 1][1]], [Lf[i + 1][0], by(Lf[i + 1][0], Lf[i + 1][1]), Lf[i + 1][1]], [Lf[i][0], by(Lf[i][0], Lf[i][1]), Lf[i][1]], [hw, v0, hw, v1, -hw, v1, -hw, v0]);
+      const v0 = pts[i].s - ch.s0, v1 = pts[i + 1].s - ch.s0, nc = T.on ? Math.max(1, Math.ceil(ch.w / 3)) : 1;
+      const at = (E0, E1, j) => { const t = j / nc, x = E0[0] + (E1[0] - E0[0]) * t, z = E0[1] + (E1[1] - E0[1]) * t; return [x, by(x, z), z]; };
+      for (let j = 0; j < nc; j++) {
+        const u0 = hw - (2 * hw * j) / nc, u1 = hw - (2 * hw * (j + 1)) / nc;
+        G.quad(at(R[i], Lf[i], j), at(R[i + 1], Lf[i + 1], j), at(R[i + 1], Lf[i + 1], j + 1), at(R[i], Lf[i], j + 1), [u0, v0, u0, v1, u1, v1, u1, v0]);
+      }
     }
     if (T.on) { // bridges / embankments where the road runs above the terrain (river valleys)
       const S = pts.map((q, i) => {
         const a = pts[Math.max(0, i - 1)].p, b = pts[Math.min(pts.length - 1, i + 1)].p, t = G2.norm(G2.sub(b, a)), c = q.p;
-        return { x: c[0], z: c[1], y: by(c[0], c[1]), nx: -t[1], nz: t[0], gnd: T.ground(c[0], c[1]), s: q.s };
+        // fascia and barriers sit on the mitred strip edges at the edge heights, so they meet the deck surface exactly
+        const flip = (R[i][0] - c[0]) * -t[1] + (R[i][1] - c[1]) * t[0] < 0, er = flip ? Lf[i] : R[i], el = flip ? R[i] : Lf[i];
+        return { x: c[0], z: c[1], y: by(c[0], c[1]), nx: -t[1], nz: t[0], gnd: T.ground(c[0], c[1]), s: q.s, er, el, yr: by(er[0], er[1]), yl: by(el[0], el[1]) };
       });
       if (S.some((q) => q.y - q.gnd > 0.3)) addDeckStructure(G, L, S, hw, { thick: 1.0, barrier: 0.85, pierEvery: 4, pierCols: [0], pierW: Math.min(hw * 0.9, 6), pierDepth: 1.8, minClear: 2.5 });
     }
   }
   G.set(L.ASPHALT, [0.86, 0.86, 0.88], NOFAC);
-  for (const it of layout.intersections) if (it.poly.length >= 3) G.capXZ(it.poly, by, world);
+  // One height field H = by for everything: road = H, sidewalk = H + h, lawn = H + h + 0.1. Every surface is
+  // tessellated at <= 2.5 m so the piecewise-linear meshes agree with H (and with each other) to millimetres.
+  const cap = (poly, Y) => (T.on ? G.capField(poly, Y, 2.5, world) : G.capXZ(poly, Y, world));
+  const walls = (poly, y0, y1) => (T.on ? G.wallsField(poly, y0, y1, 2.5) : G.wallsXZ(poly, y0, y1));
+  for (const it of layout.intersections) if (it.poly.length >= 3) cap(it.poly, by);
 
   for (const b of layout.blocks) {
-    const P = b.pad || FLAT, py = (x, z) => planeY(P, x, z), nrm = (() => { const l = Math.hypot(P.a, 1, P.b); return [-P.a / l, 1 / l, -P.b / l]; })();
+    const py = by;
     G.set(L.CURB, [1, 1, 1], NOFAC);
-    G.wallsXZ(b.curb, (x, z) => by(x, z) - 0.06, (x, z) => py(x, z) + h);
+    walls(b.curb, (x, z) => by(x, z) - 0.08, (x, z) => py(x, z) + h);
     // granite curb top band (curb and inner outlines share vertex indices)
     let acc = 0;
     for (let i = 0; i < b.curb.length; i++) {
       const a = b.curb[i], c = b.curb[(i + 1) % b.curb.length], ia = b.inner[i], ic = b.inner[(i + 1) % b.inner.length], len = G2.dist(a, c);
-      G.quad([c[0], py(c[0], c[1]) + h, c[1]], [a[0], py(a[0], a[1]) + h, a[1]], [ia[0], py(ia[0], ia[1]) + h, ia[1]], [ic[0], py(ic[0], ic[1]) + h, ic[1]], [acc + len, 0, acc, 0, acc, 0.3, acc + len, 0.3]);
+      const k = T.on ? Math.max(1, Math.ceil(len / 2.5)) : 1, lp = (p, q, t) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+      for (let j = 0; j < k; j++) {
+        const A = lp(a, c, j / k), C = lp(a, c, (j + 1) / k), IA = lp(ia, ic, j / k), IC = lp(ia, ic, (j + 1) / k), s0 = acc + (len * j) / k, s1 = acc + (len * (j + 1)) / k;
+        G.quad([C[0], py(C[0], C[1]) + h, C[1]], [A[0], py(A[0], A[1]) + h, A[1]], [IA[0], py(IA[0], IA[1]) + h, IA[1]], [IC[0], py(IC[0], IC[1]) + h, IC[1]], [s1, 0, s0, 0, s0, 0.3, s1, 0.3]);
+      }
       acc += len;
     }
     G.set(b.walk ?? L.PAVERS, [1, 1, 1], NOFAC);
-    G.capXZ(b.inner, (x, z) => py(x, z) + h, world, nrm);
+    cap(b.inner, (x, z) => py(x, z) + h);
     if (b.lawn) {
       const lh = h + 0.1;
-      G.set(L.CURB, [0.88, 0.88, 0.88], NOFAC); G.wallsXZ(b.lot, (x, z) => py(x, z) + h, (x, z) => py(x, z) + lh);
-      G.set(L.GRASS, [1, 1, 1], NOFAC); G.capXZ(b.lot, (x, z) => py(x, z) + lh, world, nrm);
+      G.set(L.CURB, [0.88, 0.88, 0.88], NOFAC); walls(b.lot, (x, z) => py(x, z) + h, (x, z) => py(x, z) + lh);
+      G.set(L.GRASS, [1, 1, 1], NOFAC); cap(b.lot, (x, z) => py(x, z) + lh);
       for (const pa of b.paths) {
         G.set(b.plaza ? L.PAVERS : L.GRAVEL, b.plaza ? [1.05, 1.02, 0.98] : [1.15, 1.08, 0.95], NOFAC);
         if (pa.ring) {
@@ -82,7 +96,7 @@ export function buildGround(layout) {
         }
         const d = G2.norm(G2.sub(pa.b, pa.a)), n = G2.mul(G2.inward(d), pa.w / 2);
         const q = [G2.add(pa.a, n), G2.sub(pa.a, n), G2.sub(pa.b, n), G2.add(pa.b, n)];
-        G.capXZ(q, (x, z) => py(x, z) + lh + 0.015, world, nrm);
+        cap(q, (x, z) => py(x, z) + lh + 0.015);
       }
     }
   }

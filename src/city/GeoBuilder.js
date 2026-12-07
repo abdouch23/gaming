@@ -4,6 +4,46 @@ import * as THREE from 'three';
 
 const NO_FACADE = [0, 0, 0, 0];
 
+/** polyline / polygon resampled so no segment exceeds step (original vertices kept) */
+export function densify(pts, step, closed = true) {
+  const out = [], n = pts.length, m = closed ? n : n - 1;
+  for (let i = 0; i < m; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (let j = 0; j < k; j++) out.push([a[0] + ((b[0] - a[0]) * j) / k, a[1] + ((b[1] - a[1]) * j) / k]);
+  }
+  if (!closed) out.push(pts[n - 1]);
+  return out;
+}
+/** Sutherland-Hodgman against the half-plane sign*(p[ax] - v) >= 0 */
+function clipAxis(P, ax, v, sign) {
+  const out = [], n = P.length;
+  for (let i = 0; i < n; i++) {
+    const a = P[i], b = P[(i + 1) % n], da = sign * (a[ax] - v), db = sign * (b[ax] - v);
+    if (da >= 0) out.push(a);
+    if ((da >= 0) !== (db >= 0)) {
+      const t = da / (da - db), p = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; p[ax] = v; out.push(p);
+    }
+  }
+  return out;
+}
+function inPoly(x, z, P) {
+  let c = false;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const a = P[i], b = P[j];
+    if ((a[1] > z) !== (b[1] > z) && x < ((b[0] - a[0]) * (z - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+function edgeDist(x, z, P) {
+  let d = Infinity;
+  for (let i = 0, j = P.length - 1; i < P.length; j = i++) {
+    const a = P[j], b = P[i], ex = b[0] - a[0], ez = b[1] - a[1], l2 = ex * ex + ez * ez || 1;
+    const t = Math.max(0, Math.min(1, ((x - a[0]) * ex + (z - a[1]) * ez) / l2));
+    d = Math.min(d, Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t));
+  }
+  return d;
+}
+
 export class GeoBuilder {
   constructor(cap = 4096) {
     this.cap = cap; this.nv = 0; this.ni = 0;
@@ -95,6 +135,36 @@ export class GeoBuilder {
       if (up) this._idx(base + a, base + b, base + c); else this._idx(base + a, base + c, base + b);
     }
   }
+
+  /**
+   * Cap conforming to a smooth height field Y. The polygon is clipped against a square grid (Sutherland-Hodgman,
+   * cell size `step`) and each piece triangulated separately, so every triangle has diameter <= step*sqrt(2).
+   * Linear interpolation of a C2 field with curvature k then deviates from Y by at most k*step^2/4, whatever the
+   * triangle shapes; neighbouring cells compute identical crossing points, so the cap is watertight.
+   */
+  capField(pts, Y, step = 2.5, uvFn = (x, z) => [x, -z]) {
+    let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+    for (const q of pts) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); }
+    const e = 0.5, V2 = (q) => new THREE.Vector2(q[0], q[1]);
+    for (let cx = Math.floor(x0 / step) * step; cx < x1; cx += step) for (let cz = Math.floor(z0 / step) * step; cz < z1; cz += step) {
+      let P = clipAxis(pts, 0, cx, 1); P = clipAxis(P, 0, cx + step, -1); P = clipAxis(P, 1, cz, 1); P = clipAxis(P, 1, cz + step, -1);
+      if (P.length < 3) continue;
+      let A = 0; for (let i = 0, j = P.length - 1; i < P.length; j = i++) A += (P[j][0] - P[i][0]) * (P[j][1] + P[i][1]);
+      if (Math.abs(A) < 1e-6) continue;
+      const tris = THREE.ShapeUtils.triangulateShape(P.map(V2), []), base = this.vertexCount;
+      for (const q of P) {
+        const gx = (Y(q[0] + e, q[1]) - Y(q[0] - e, q[1])) / (2 * e), gz = (Y(q[0], q[1] + e) - Y(q[0], q[1] - e)) / (2 * e), uv = uvFn(q[0], q[1]);
+        this.vert(q[0], Y(q[0], q[1]), q[1], -gx, 1, -gz, uv[0], uv[1]);
+      }
+      for (const [a, b, c] of tris) {
+        const Aq = P[a], B = P[b], C = P[c];
+        if ((B[1] - Aq[1]) * (C[0] - Aq[0]) - (B[0] - Aq[0]) * (C[1] - Aq[1]) > 0) this._idx(base + a, base + b, base + c); else this._idx(base + a, base + c, base + b);
+      }
+    }
+  }
+
+  /** wallsXZ with edges resampled at <= step so the wall follows a height field */
+  wallsField(pts, y0, y1, step = 2.5, closed = true) { this.wallsXZ(densify(pts, step, closed), y0, y1, closed); }
 
   /** vertical walls along a positive-area outline, facing outward, from y0 to y1 */
   wallsXZ(pts, y0, y1, closed = true) {

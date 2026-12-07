@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import * as G2 from '../core/geom2d.js';
 import { CURB_H } from '../city/CityLayout.js';
-import { terrain, planeY } from '../city/Terrain.js';
+import { terrain } from '../city/Terrain.js';
 import { highwayNearest } from '../city/Deck.js';
 
 const EYE = 1.65, CROUCH_EYE = 1.0, HEIGHT = 1.8, R = 0.32, STEP = 0.55;
@@ -102,7 +102,7 @@ export class FirstPerson {
     for (const k of this.blocks) {
       if (x < k.x0 || x > k.x1 || z < k.z0 || z > k.z1) continue;
       if (!G2.pointInPoly([x, z], k.b.curb)) continue;
-      const py = k.b.pad ? planeY(k.b.pad, x, z) : 0;
+      const py = terrain.base(x, z);
       h = py + CURB_H;
       if (k.b.lawn && G2.pointInPoly([x, z], k.b.lot)) h = py + CURB_H + 0.1;
       break;
