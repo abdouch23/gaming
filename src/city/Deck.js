@@ -55,16 +55,48 @@ export function addDeckStructure(G, L, S, hw, o = {}) {
     }
   }
   if (pierEvery > 0) {
+    // Piers never stand in a carriageway: each station first tries its default columns, then slides along the deck,
+    // and finally straddles the street below with a portal bent whose columns stand on the pavements either side.
+    const rad = Math.hypot(pierW, pierDepth) / 2 + 0.6;
+    const free = (a, t) => {
+      const x = a.x - a.nx * t, z = a.z - a.nz * t;
+      return !(o.skipPier && o.skipPier(x, z)) && !(o.blocked && o.blocked(x, z, rad));
+    };
+    const maxL = Math.max(hw * 2.2, hw + 14), minL = Math.max(pierW / 2 + 0.5, hw * 0.3);
+    const plan = (j) => {
+      const a = S[j];
+      if (a.y - a.gnd < minClear) return null;
+      const cols = pierCols.map((c) => c * hw);
+      if (cols.every((t) => free(a, t))) return cols;
+      let l = null, r = null;
+      for (let t = minL; t <= maxL && (l === null || r === null); t += 0.5) {
+        if (r === null && free(a, t)) r = t;
+        if (l === null && free(a, -t)) l = -t;
+      }
+      return l !== null && r !== null ? [l, r] : null;
+    };
+    const half = Math.floor(pierEvery / 2);
+    let last = -1e9;
     for (let i = 1; i < S.length - 1; i += pierEvery) {
-      const a = S[i], clear = a.y - a.gnd;
-      if (clear < minClear) continue;
-      if (o.skipPier && pierCols.some((c) => o.skipPier(a.x - a.nx * c * hw, a.z - a.nz * c * hw))) continue;
-      const tx = a.nz, tz = -a.nx, ang = Math.atan2(tx, tz);
+      let j = -1, cols = null;
+      for (let k = 0; k <= half && !cols; k++) {
+        for (const jj of k ? [i + k, i - k] : [i]) {
+          if (jj < 1 || jj > S.length - 2 || jj - last < Math.ceil(pierEvery / 2)) continue;
+          const c = plan(jj); if (c) { j = jj; cols = c; break; }
+        }
+      }
+      if (!cols) continue;
+      last = j;
+      const a = S[j], tx = a.nz, tz = -a.nx, ang = Math.atan2(tx, tz);
       M.makeTranslation(a.x, 0, a.z).multiply(R.makeRotationY(ang)); G.setTransform(M);
       G.set(L.PRECAST, CONC, NOFAC);
-      const top = bot[i] - beam, g = a.gnd - 0.8;
-      G.box(0, bot[i] - beam / 2, 0, hw * 1.7, beam, pierDepth + 0.5);
-      for (const c of pierCols) G.box(c * hw, (g + top) / 2, 0, pierW, top - g, pierDepth);
+      const top = bot[j] - beam, lo = Math.min(...cols.map((c) => c - pierW / 2), -hw * 0.85), hi = Math.max(...cols.map((c) => c + pierW / 2), hw * 0.85);
+      G.box((lo + hi) / 2, bot[j] - beam / 2, 0, hi - lo, beam, pierDepth + 0.5);
+      for (const c of cols) {
+        // column local +x maps to world -n (see free()), so its foot is at a - n*c
+        const g = terrain.ground(a.x - a.nx * c, a.z - a.nz * c) - 0.8;
+        G.box(c, (g + top) / 2, 0, pierW, top - g, pierDepth);
+      }
       G.identity();
     }
   }
@@ -125,6 +157,7 @@ export function addHighway(G, L, H) {
   addDeckStructure(G, L, S, hw, {
     thick: 1.4, barrier: 0.95, barrierAlways: true, pierEvery: 8, pierCols: [-0.5, 0.5], pierW: 2.3, pierDepth: 2, minClear: 3,
     barrierOn: (i, sg) => !gaps.some((g) => g.side === sg && S[i].s < g.s1 && S[i + 1].s > g.s0),
+    blocked: H.pierBlocked,
     skipPier: (x, z) => noPier.some((q) => { const d = Math.hypot(x - q.x, z - q.z); return d > q.r0 && d < q.r1; }),
   });
 }

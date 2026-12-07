@@ -412,8 +412,29 @@ export function generateLayout(params = {}) {
     for (let i = parked.length - 1; i >= 0; i--) { const c = parked[i]; if (terrain.base(c.x, c.z) - terrain.ground(c.x, c.z) > 0.3) parked.splice(i, 1); else c.y = terrain.base(c.x, c.z); } // no parking on bridges (barriers)
   }
   const furniture = generateFurniture(buildings, trees, lamps, p, groundY);
+  // footprint test for deck piers: carriageways, junctions, roundabout rings, ground-level ramps, buildings
+  const pierBlocked = (x, z, r, self = null) => {
+    for (const c of chains) {
+      const P = c.pl.pts, m = c.w / 2 + r;
+      for (let j = 0; j < P.length - 1; j++) if (segDist([x, z], P[j], P[j + 1]) < m) return true;
+    }
+    for (const it of intersections) if (G2.pointInPoly([x, z], it.poly)) return true;
+    if (interchanges) {
+      for (const rb of interchanges.roundabouts) { const d = Math.hypot(x - rb.c[0], z - rb.c[1]); if (d > rb.ri - 1.6 - r && d < rb.ro + r) return true; }
+      for (const R of interchanges.ramps) {
+        if (R === self) continue;
+        for (const q of R.S) if (q.y - q.gnd < 5.5 && Math.hypot(x - q.x, z - q.z) < q.w / 2 + r) return true;
+      }
+    }
+    for (const b of buildings) {
+      const dx = x - b.cx, dz = z - b.cz, c = Math.cos(b.angle || 0), s = Math.sin(b.angle || 0);
+      if (Math.abs(dx * c - dz * s) < b.w / 2 + r && Math.abs(dx * s + dz * c) < b.d / 2 + r) return true;
+    }
+    return false;
+  };
+  if (highway) highway.pierBlocked = pierBlocked;
   return {
-    params: p, seed, highway, interchanges, curbLift, groundY, blockAt, roadAt, nodes, blocks, buildings, chains, nodeChains, intersections, parked, lamps, trees, furniture, hull, radius,
+    params: p, seed, highway, interchanges, pierBlocked, curbLift, groundY, blockAt, roadAt, nodes, blocks, buildings, chains, nodeChains, intersections, parked, lamps, trees, furniture, hull, radius,
     bounds: { minX, maxX, minZ, maxZ }, totX: maxX - minX + p.avenueW, totZ: maxZ - minZ + p.avenueW, maxW: Math.max(p.avenueW, p.streetW),
   };
 }

@@ -242,6 +242,7 @@ export function addInterchanges(G, L, layout, cap, walls, addDeckStructure) {
       thick: 1.0, barrier: 0.9, barrierAlways: true, pierEvery: 4, pierCols: [0], pierW: 2.6, pierDepth: 1.6, minClear: 2.6, skipLow: 0.12,
       barrierOn: (i, sg) => (sg === S[i].outerSg ? S[i].w > 0.6 : S[i].gap > 0.3),
       halfW: (i) => S[i].w / 2,
+      blocked: layout.pierBlocked && ((x, z, r) => layout.pierBlocked(x, z, r, R)),
     });
   }
 }
