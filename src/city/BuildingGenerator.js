@@ -410,7 +410,9 @@ function shopfront(b, G, Gg, F, row, be, seed) {
     const dp = lobby ? 0.12 : 0.22, pier = lobby ? 0.15 : 0.28, bulk = lobby ? 0.02 : 0.55;
     const signH = lobby ? 0.5 : Math.min(0.85, gh * 0.2), yS1 = gh - 0.48, yS0 = yS1 - signH, yTop = yS0 - 0.08;
     const uA = u0 + pier, uB = u1 - pier, doorW = lobby ? Math.min(2.4, (uB - uA) * 0.5) : 1.05;
-    const sd = -(seed + 1 + ui * 0.31); // negative seed marks a shop interior (lit all day)
+    // negative seed marks a shop interior (lit all day): integer part = 1 + shop type, fraction = per-shop variation
+    const shopFr = Math.abs((Math.sin(seed * 12.9898 + ui * 78.233) * 43758.5453) % 1);
+    const sd = -(1 + Math.max(0, Object.keys(SHOP_TYPES).indexOf(U.type)) + 0.8 * shopFr);
     const wood = b.style === 'haussmann' || b.style === 'townhouse' || b.style === 'brick';
     const doorL = U.door === 'L', yL = doorL ? 0 : bulk, yR = doorL ? bulk : 0;
     const gA = doorL ? uA + doorW : uA, gB = gA + (uB - uA) - doorW, wg = gB - gA, ph = yTop - bulk;
@@ -430,7 +432,7 @@ function shopfront(b, G, Gg, F, row, be, seed) {
     const np = Math.max(1, Math.ceil(wg / 2.3));
     for (let k = 0; k < np; k++) {
       const a = gA + (k * wg) / np, c = gA + ((k + 1) * wg) / np;
-      Gg.set(0, [0.62, 0.7, 0.75], [ui * 5 + k, 0, c - a - 0.04, ph], sd - k * 0.17);
+      Gg.set(0, [0.62, 0.7, 0.75], [ui * 5 + k, 0, c - a - 0.04, ph], sd - Math.min(k, 4) * 0.02);
       Gg.quad(P(F, a + 0.02, bulk, -dp), P(F, c - 0.02, bulk, -dp), P(F, c - 0.02, yTop, -dp), P(F, a + 0.02, yTop, -dp), [0, 0, 1, 0, 1, 1, 0, 1]);
     }
     // frames
@@ -441,7 +443,7 @@ function shopfront(b, G, Gg, F, row, be, seed) {
     if (!lobby && ph > 2.6) G.facadeRect(F, gA, gB, 2.3, 2.3 + fw, fo);
     // door
     const du0 = doorL ? uA : uB - doorW, du1 = du0 + doorW, dh = Math.min(lobby ? yTop - 0.4 : 2.3, yTop - 0.1);
-    Gg.set(0, [0.6, 0.68, 0.72], [ui * 5 + 9, 0, doorW - 0.12, dh], sd - 0.9);
+    Gg.set(0, [0.6, 0.68, 0.72], [ui * 5 + 9, 0, doorW - 0.12, dh], sd);
     Gg.quad(P(F, du0 + 0.06, 0, -dp - 0.04), P(F, du1 - 0.06, 0, -dp - 0.04), P(F, du1 - 0.06, dh, -dp - 0.04), P(F, du0 + 0.06, dh, -dp - 0.04), [0, 0, 1, 0, 1, 1, 0, 1]);
     G.set(fl, ft, NOFAC);
     G.facadeRect(F, du0 + 0.02, du0 + 0.08, 0, dh + 0.07, -dp - 0.01); G.facadeRect(F, du1 - 0.08, du1 - 0.02, 0, dh + 0.07, -dp - 0.01);
@@ -450,11 +452,11 @@ function shopfront(b, G, Gg, F, row, be, seed) {
     G.set(b.base, b.tint, NOFAC); G.facadeRect(F, du0, du1, dh + 0.07, yTop, -dp + 0.01);
     if (lobby) { G.set(L.METAL, [1.2, 1.2, 1.25], NOFAC); frameBox(G, F, (uA + uB) / 2, yTop - 0.1, 0, uB - uA, 0.12, 1.3); }
     // fascia sign (glowing pseudo-lettering) and neon
-    Gg.set(0, U.sign, [-1, 0, uB - uA, signH], sd - 0.5);
+    Gg.set(0, U.sign, [-1, 0, uB - uA, signH], sd);
     Gg.quad(P(F, uA, yS0, 0.04), P(F, uB, yS0, 0.04), P(F, uB, yS1, 0.04), P(F, uA, yS1, 0.04), [0, 0, 1, 0, 1, 1, 0, 1]);
     if (U.neon && !lobby && wg > 1.4) {
       const nu = doorL ? gB - 0.8 : gA + 0.3;
-      Gg.set(0, U.neonCol, [-2, 0, 0.5, 0.22], sd - 0.3);
+      Gg.set(0, U.neonCol, [-2, 0, 0.5, 0.22], sd);
       Gg.quad(P(F, nu, bulk + 1.35, -dp + 0.02), P(F, nu + 0.5, bulk + 1.35, -dp + 0.02), P(F, nu + 0.5, bulk + 1.57, -dp + 0.02), P(F, nu, bulk + 1.57, -dp + 0.02), [0, 0, 1, 0, 1, 1, 0, 1]);
     }
     // striped awning
